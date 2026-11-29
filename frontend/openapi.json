@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "更好的MAS工具包",
-    "version": "0.2.0-beta.4"
+    "version": "0.3.0-beta.1"
   },
   "paths": {
     "/api/session": {
@@ -91,6 +91,16 @@
         ],
         "summary": "Create Account",
         "operationId": "createAccount",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountCreateIn"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -98,6 +108,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AccountCreateOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
                 }
               }
             }
@@ -1615,6 +1635,170 @@
         }
       }
     },
+    "/api/login/jiaojiaojiao/sms/create": {
+      "post": {
+        "tags": [
+          "Jiaojiaojiao"
+        ],
+        "summary": "Create Sms",
+        "operationId": "createJiaojiaojiaoSms",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JiaojiaojiaoSmsCreateIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JiaojiaojiaoSmsCreateOut"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/login/jiaojiaojiao/sms/send": {
+      "post": {
+        "tags": [
+          "Jiaojiaojiao"
+        ],
+        "summary": "Send Sms",
+        "operationId": "sendJiaojiaojiaoSms",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JiaojiaojiaoSmsSendIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutBase"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/login/jiaojiaojiao/sms/login": {
+      "post": {
+        "tags": [
+          "Jiaojiaojiao"
+        ],
+        "summary": "Login Sms",
+        "operationId": "loginJiaojiaojiaoSms",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JiaojiaojiaoSmsLoginIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutBase"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/login/jiaojiaojiao/sms/cancel": {
+      "post": {
+        "tags": [
+          "Jiaojiaojiao"
+        ],
+        "summary": "Cancel Sms",
+        "operationId": "cancelJiaojiaojiaoSms",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JiaojiaojiaoSmsSessionIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OutBase"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/miyoushe/verification": {
       "get": {
         "tags": [
@@ -2000,6 +2184,26 @@
   },
   "components": {
     "schemas": {
+      "AccountCreateIn": {
+        "properties": {
+          "Name": {
+            "type": "string",
+            "maxLength": 80,
+            "minLength": 1,
+            "title": "Name"
+          },
+          "Enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "default": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "Name"
+        ],
+        "title": "AccountCreateIn"
+      },
       "AccountCreateOut": {
         "properties": {
           "code": {
@@ -2078,6 +2282,11 @@
             "title": "Taygedotoken",
             "default": ""
           },
+          "JiaojiaojiaoToken": {
+            "type": "string",
+            "title": "Jiaojiaojiaotoken",
+            "default": ""
+          },
           "LastSignDate": {
             "type": "string",
             "title": "Lastsigndate",
@@ -2109,6 +2318,11 @@
           },
           "data": {
             "$ref": "#/components/schemas/AccountData"
+          },
+          "jiaojiaojiaoConfigured": {
+            "type": "boolean",
+            "title": "Jiaojiaojiaoconfigured",
+            "default": false
           }
         },
         "type": "object",
@@ -3310,6 +3524,19 @@
             "title": "Taygedotoken",
             "description": "塔吉多及云异环登录凭证"
           },
+          "JiaojiaojiaoToken": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 12500
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Jiaojiaojiaotoken",
+            "description": "皎皎角 App 凭据 JSON，空串解绑"
+          },
           "LastSignDate": {
             "anyOf": [
               {
@@ -3411,6 +3638,127 @@
         },
         "type": "object",
         "title": "HTTPValidationError"
+      },
+      "JiaojiaojiaoSmsCreateIn": {
+        "properties": {
+          "accountId": {
+            "type": "string",
+            "title": "Accountid"
+          },
+          "phone": {
+            "type": "string",
+            "maxLength": 11,
+            "minLength": 11,
+            "format": "password",
+            "title": "Phone",
+            "writeOnly": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "accountId",
+          "phone"
+        ],
+        "title": "JiaojiaojiaoSmsCreateIn"
+      },
+      "JiaojiaojiaoSmsCreateOut": {
+        "properties": {
+          "code": {
+            "type": "integer",
+            "title": "Code",
+            "description": "状态码",
+            "default": 200
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "description": "操作状态",
+            "default": "success"
+          },
+          "message": {
+            "type": "string",
+            "title": "Message",
+            "description": "操作消息",
+            "default": "操作成功"
+          },
+          "sessionId": {
+            "type": "string",
+            "title": "Sessionid"
+          },
+          "captchaId": {
+            "type": "string",
+            "title": "Captchaid"
+          }
+        },
+        "type": "object",
+        "required": [
+          "sessionId",
+          "captchaId"
+        ],
+        "title": "JiaojiaojiaoSmsCreateOut"
+      },
+      "JiaojiaojiaoSmsLoginIn": {
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 32,
+            "title": "Sessionid"
+          },
+          "smsCode": {
+            "type": "string",
+            "maxLength": 8,
+            "minLength": 4,
+            "format": "password",
+            "title": "Smscode",
+            "writeOnly": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "sessionId",
+          "smsCode"
+        ],
+        "title": "JiaojiaojiaoSmsLoginIn"
+      },
+      "JiaojiaojiaoSmsSendIn": {
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 32,
+            "title": "Sessionid"
+          },
+          "verification": {
+            "type": "string",
+            "maxLength": 8192,
+            "minLength": 3,
+            "format": "password",
+            "title": "Verification",
+            "writeOnly": true
+          }
+        },
+        "type": "object",
+        "required": [
+          "sessionId",
+          "verification"
+        ],
+        "title": "JiaojiaojiaoSmsSendIn"
+      },
+      "JiaojiaojiaoSmsSessionIn": {
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 32,
+            "title": "Sessionid"
+          }
+        },
+        "type": "object",
+        "required": [
+          "sessionId"
+        ],
+        "title": "JiaojiaojiaoSmsSessionIn"
       },
       "KuroSmsAutomaticOut": {
         "properties": {

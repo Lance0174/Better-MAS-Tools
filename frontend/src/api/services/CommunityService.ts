@@ -2,6 +2,7 @@
 /* istanbul ignore file */
 /* tslint:disable */
 /* eslint-disable */
+import type { AccountCreateIn } from '../models/AccountCreateIn';
 import type { AccountCreateOut } from '../models/AccountCreateOut';
 import type { AccountIdIn } from '../models/AccountIdIn';
 import type { AccountReorderIn } from '../models/AccountReorderIn';
@@ -37,13 +38,21 @@ export class CommunityService {
     }
     /**
      * Create Account
+     * @param requestBody
      * @returns AccountCreateOut Successful Response
      * @throws ApiError
      */
-    public static createAccount(): CancelablePromise<AccountCreateOut> {
+    public static createAccount(
+        requestBody: AccountCreateIn,
+    ): CancelablePromise<AccountCreateOut> {
         return __request(OpenAPI, {
             method: 'POST',
             url: '/api/accounts',
+            body: requestBody,
+            mediaType: 'application/json',
+            errors: {
+                422: `Validation Error`,
+            },
         });
     }
     /**

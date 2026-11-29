@@ -43,6 +43,10 @@ export type GameSignAccountGroupConfig = {
      */
     TaygedoToken?: (string | null);
     /**
+     * 皎皎角 App 凭据 JSON，空串解绑
+     */
+    JiaojiaojiaoToken?: (string | null);
+    /**
      * 账号组上次签到日期
      */
     LastSignDate?: (string | null);

@@ -12,6 +12,7 @@ export type AccountData = {
     KuroToken?: string;
     SklandToken?: string;
     TaygedoToken?: string;
+    JiaojiaojiaoToken?: string;
     LastSignDate?: string;
 };
 

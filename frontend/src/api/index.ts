@@ -7,6 +7,7 @@ export { CancelablePromise, CancelError } from './core/CancelablePromise';
 export { OpenAPI } from './core/OpenAPI';
 export type { OpenAPIConfig } from './core/OpenAPI';
 
+export type { AccountCreateIn } from './models/AccountCreateIn';
 export type { AccountCreateOut } from './models/AccountCreateOut';
 export type { AccountData } from './models/AccountData';
 export type { AccountIdIn } from './models/AccountIdIn';
@@ -41,6 +42,11 @@ export type { GameSignAccountGroupConfig } from './models/GameSignAccountGroupCo
 export type { GeetestV3Data } from './models/GeetestV3Data';
 export type { GeetestV4Data } from './models/GeetestV4Data';
 export type { HTTPValidationError } from './models/HTTPValidationError';
+export type { JiaojiaojiaoSmsCreateIn } from './models/JiaojiaojiaoSmsCreateIn';
+export type { JiaojiaojiaoSmsCreateOut } from './models/JiaojiaojiaoSmsCreateOut';
+export type { JiaojiaojiaoSmsLoginIn } from './models/JiaojiaojiaoSmsLoginIn';
+export type { JiaojiaojiaoSmsSendIn } from './models/JiaojiaojiaoSmsSendIn';
+export type { JiaojiaojiaoSmsSessionIn } from './models/JiaojiaojiaoSmsSessionIn';
 export type { KuroSmsAutomaticOut } from './models/KuroSmsAutomaticOut';
 export type { KuroSmsCreateIn } from './models/KuroSmsCreateIn';
 export type { KuroSmsCreateOut } from './models/KuroSmsCreateOut';
@@ -104,6 +110,7 @@ export { CloudService } from './services/CloudService';
 export { CommunityService } from './services/CommunityService';
 export { DiagnosticsService } from './services/DiagnosticsService';
 export { GachaService } from './services/GachaService';
+export { JiaojiaojiaoService } from './services/JiaojiaojiaoService';
 export { KuroLoginService } from './services/KuroLoginService';
 export { MasService } from './services/MasService';
 export { MiyousheMissionsService } from './services/MiyousheMissionsService';

@@ -3,8 +3,9 @@
 /* tslint:disable */
 /* eslint-disable */
 export type AccountRoleOut = {
-  game: string
-  roleUid: string
-  roleName?: string
-  server?: string
-}
+    game: string;
+    roleUid: string;
+    roleName?: string;
+    server?: string;
+};
+

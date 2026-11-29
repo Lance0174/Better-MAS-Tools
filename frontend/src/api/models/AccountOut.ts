@@ -6,5 +6,6 @@ import type { AccountData } from './AccountData';
 export type AccountOut = {
     uid: string;
     data: AccountData;
+    jiaojiaojiaoConfigured?: boolean;
 };
 
