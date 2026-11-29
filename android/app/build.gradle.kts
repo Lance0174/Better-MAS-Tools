@@ -4,6 +4,9 @@ import java.security.MessageDigest
 
 plugins {
     id("com.android.application")
+    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
+    id("com.chaquo.python")
 }
 
 // 本地读忽略的 keystore.properties，CI 从 Secrets 注入。发布任务绝不回退调试签名。
@@ -50,9 +53,10 @@ android {
         applicationId = "io.github.lance0174.bmat"
         minSdk = 29
         targetSdk = 35
-        versionCode = 2009
-        versionName = "0.2.0"
+        versionCode = 3000
+        versionName = "0.3.0-beta.1"
         buildConfigField("String", "RELEASE_CERTIFICATE_SHA256", "\"$releaseCertificateSha256\"")
+        ndk { abiFilters += setOf("arm64-v8a", "x86_64") }
     }
 
     signingConfigs {
@@ -67,6 +71,11 @@ android {
     }
 
     buildTypes {
+        create("e2e") {
+            initWith(getByName("debug"))
+            applicationIdSuffix = ".e2e"
+            matchingFallbacks += "debug"
+        }
         getByName("release") {
             isDebuggable = false
             if (hasReleaseSigning) {
@@ -75,15 +84,37 @@ android {
         }
     }
 
-    buildFeatures { buildConfig = true }
+    buildFeatures {
+        buildConfig = true
+        compose = true
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
     androidResources { noCompress += listOf("wasm", "whl", "zip") }
+    sourceSets.getByName("main").assets.setSrcDirs(listOf(layout.buildDirectory.dir("native-prepared/assets")))
     lint { abortOnError = true }
 }
 
+kotlin { jvmToolchain(17) }
+
+chaquopy {
+    defaultConfig {
+        version = "3.12"
+        System.getenv("BMT_BUILD_PYTHON")?.takeIf { it.isNotBlank() }?.let { buildPython(it) }
+        pip {
+            options("--find-links", layout.buildDirectory.dir("native-prepared/wheels").get().asFile.absolutePath)
+            install("-r", rootProject.file("requirements-python.txt").absolutePath)
+        }
+    }
+    sourceSets.getByName("main").setSrcDirs(listOf(layout.buildDirectory.dir("native-prepared/python").get().asFile.path))
+}
+
 dependencies {
+    implementation("androidx.activity:activity-compose:1.10.1")
+    implementation("androidx.compose.foundation:foundation:1.8.2")
+    implementation("top.yukonga.miuix.kmp:miuix:0.5.1")
+    implementation("com.google.zxing:core:3.5.3")
     testImplementation("junit:junit:4.13.2")
 }

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="startup_diagnostics">启动诊断</string>
+    <string name="diagnostics_title">本机启动诊断</string>
+    <string name="diagnostics_close">关闭</string>
+    <string name="diagnostics_export">导出日志</string>
+    <string name="diagnostics_empty">暂无诊断记录</string>
+    <string name="diagnostics_unavailable">诊断文件读取失败（%1$s）</string>
+</resources>

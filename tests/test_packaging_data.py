@@ -1,7 +1,6 @@
 """打包数据文件回归测试：随包分发的非 Python 文件必须被显式收集。
 
-背景：PyInstaller 只跟随 import 收集 .py，Pyodide 侧的 prepare-android 也只
-打包 *.py；两者都会漏掉 app/tools/data/endfield_aliases.json。漏掉不会崩，
+背景：只收集 Python 源文件的打包器会漏掉 app/tools/data/endfield_aliases.json。漏掉不会崩，
 但资料库检索会静默退化成"只能按索引里的正式名搜索"，昵称/简称/同音字全部
 失效——用户看到的是"搜不到"，日志里什么都没有。这里把"必须显式收集"钉住。
 """
@@ -35,13 +34,17 @@ def test_windows_build_bundles_tool_data():
     )
 
 
-def test_android_build_bundles_tool_data():
-    """Android 打包脚本不能只收集 *.py。"""
+def test_android_build_bundles_tool_data(tmp_path, monkeypatch):
+    """原生 APK 保留静态资料，同时排除 Android 不提供的服务模块。"""
+    import runpy
 
-    script = (ROOT / "scripts" / "prepare-android.py").read_text(encoding="utf-8")
-    assert 'rglob("*.json")' in script, (
-        "prepare-android.py 只打包了 *.py，数据文件不会进入 Python 源码包"
-    )
+    script = runpy.run_path(str(ROOT / "scripts" / "prepare-android-native.py"))
+    sync = script["sync"]
+    monkeypatch.setitem(sync.__globals__, "OUTPUT", tmp_path)
+    sync()
+    assert (tmp_path / "python/app/tools/data/endfield_aliases.json").read_bytes() == ALIASES.read_bytes()
+    assert not (tmp_path / "python/app/api/mas.py").exists()
+    assert not (tmp_path / "assets/index.html").exists()
 
 
 def test_desktop_bundle_includes_tray_icon():

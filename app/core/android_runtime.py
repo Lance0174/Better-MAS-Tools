@@ -28,61 +28,82 @@ logger = get_logger("手机本地服务")
 
 
 class AndroidRuntime:
-    def __init__(self, call: NativeCall):
+    def __init__(self, call: NativeCall, *, embedded: bool = False):
         self.call = call
+        self.embedded = embedded
         self.client: httpx.AsyncClient | None = None
         self.startup_task: asyncio.Task | None = None
         self.requests: dict[str, asyncio.Task] = {}
         self.startup_running = False
+        self.wiki_store: WikiStore | None = None
+        self.wiki_lock = asyncio.Lock()
+        self.wiki_ready = False
 
     async def initialize(self, *, run_startup: bool) -> None:
         started = time.perf_counter()
         storage = AndroidStorage(self.call)
         state.data = await storage.load()
         state.storage = storage
-        if state.data.settings.CloudMode or state.data.settings.RelayEnabled:
-            # 旧手机配置可能留有桌面开关，升级后统一回到本机执行且保留账号。
-            def disable_remote(candidate: SavedState) -> None:
+        settings = state.data.settings
+        if settings.CloudMode or settings.RelayEnabled or settings.Proxy or settings.LightMode:
+            # 清理旧安装中的桌面开关。账号和记录与本机设置在同一事务中保留。
+            def disable_desktop_settings(candidate: SavedState) -> None:
                 candidate.settings.CloudMode = False
                 candidate.settings.RelayEnabled = False
+                candidate.settings.Proxy = ""
+                candidate.settings.LightMode = False
 
-            await state.mutate(disable_remote)
+            await state.mutate(disable_desktop_settings)
         network.transport_factory = lambda: AndroidTransport(self.call)
         network.local_connections = False
         network.proxy = None
         from app.main import create_app
 
-        if state.data.settings.Proxy:
-            raise ValueError("手机本地版不支持桌面代理配置，请清除该配置后重试")
         logger.info(
             f"本机配置读取耗时 {round((time.perf_counter() - started) * 1000)} ms，"
             f"账号数={len(state.accounts)}"
         )
         build_started = time.perf_counter()
-        wiki_store = WikiStore(storage=AndroidWikiStorage(self.call))
-        await wiki_store.initialize()
+        self.wiki_store = WikiStore(storage=AndroidWikiStorage(self.call))
         app = create_app(
             start_scheduler=False,
             external_state=True,
-            wiki_store=wiki_store,
+            wiki_store=self.wiki_store,
             mas_enabled=False,
         )
         logger.info(
             f"后端应用构建耗时 {round((time.perf_counter() - build_started) * 1000)} ms"
         )
         self.client = httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app), base_url="http://localhost"
+            transport=httpx.ASGITransport(app=app),
+            base_url="http://localhost",
+            headers={"X-Community-Session": app.state.session_key} if self.embedded else None,
         )
         logger.info(f"本地服务启动，账号数={len(state.accounts)}")
         if run_startup:
             self.startup_task = asyncio.create_task(self.sign_on_open())
 
+    async def prepare_wiki(self) -> None:
+        if self.wiki_store is None or self.wiki_ready:
+            return
+        async with self.wiki_lock:
+            if not self.wiki_ready:
+                await self.wiki_store.initialize()
+                self.wiki_ready = True
+
     async def sign_on_open(self) -> None:
-        today = datetime.now(tz=UTC8).strftime("%Y-%m-%d")
+        now = datetime.now(tz=UTC8)
+        today = now.strftime("%Y-%m-%d")
         settings = state.data.settings
+        scheduled = (
+            self.embedded and settings.ScheduledRun
+            and now.strftime("%H:%M") >= settings.ScheduledTime
+        )
         if self.startup_running or not (
             settings.Enabled
-            and settings.RunOnStartup
+            and (settings.RunOnStartup or scheduled)
+            and not runtime.sign_running
+            and not runtime.activity_running
             and any(
                 has_community_credentials(account)
                 and account.get("GameSignAccount", "Enabled")
@@ -120,11 +141,17 @@ class AndroidRuntime:
         if current is not None:
             self.requests[request_id] = current
         try:
+            if parsed.path.startswith("/api/wiki/"):
+                await self.prepare_wiki()
+            headers = dict(payload.get("headers") or {})
+            body = payload.get("body") or ""
+            if self.embedded and body:
+                headers["Content-Type"] = "application/json"
             response = await self.client.request(
                 payload["method"],
                 path,
-                headers=payload.get("headers") or {},
-                content=(payload.get("body") or "").encode("utf-8"),
+                headers=headers,
+                content=body.encode("utf-8"),
             )
             return json.dumps(
                 {
@@ -143,3 +170,14 @@ class AndroidRuntime:
         task = self.requests.get(request_id)
         if task is not None:
             task.cancel()
+
+    async def close(self) -> None:
+        pending = set(self.requests.values())
+        if self.startup_task is not None:
+            pending.add(self.startup_task)
+        for task in pending:
+            task.cancel()
+        await asyncio.gather(*pending, return_exceptions=True)
+        if self.client is not None:
+            await self.client.aclose()
+            self.client = None

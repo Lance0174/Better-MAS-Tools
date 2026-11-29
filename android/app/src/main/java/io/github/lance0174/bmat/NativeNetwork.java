@@ -12,34 +12,33 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicInteger;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 /** 平台协议仍在 Python；这里只执行带取消和总时限的 HTTPS 请求。 */
-final class NativeNetwork {
+class NativeNetwork {
     private final ConcurrentHashMap<String, HttpURLConnection> active = new ConcurrentHashMap<>();
     private final Set<String> cancelled = ConcurrentHashMap.newKeySet();
-    private final AtomicInteger generation = new AtomicInteger();
     private static final Set<String> METHODS = Set.of("GET", "POST", "PUT", "DELETE", "HEAD");
 
-    int generation() { return generation.get(); }
-
-    JSONObject request(JSONObject data, int expectedGeneration) throws Exception {
-        String id = data.getString("id");
+    final JSONObject request(JSONObject data) throws Exception {
         String url = data.getString("url");
         String method = data.getString("method");
-        // 只代发 NativePolicy 登记过的上游主机：即便 WebView 出现 XSS，原生层也不再是
-        // "任意 https 都代发并回传响应"的内网探测/SSRF 通道，也不绕过页面 CSP 的 connect-src。
+        // 业务协议只能访问登记过的 HTTPS 上游。
         if (NativePolicy.requestHost(url) == null || !METHODS.contains(method)) {
             throw new IllegalArgumentException("Unsupported platform request");
         }
+        return exchange(data, url, method);
+    }
+
+    JSONObject exchange(JSONObject data, String url, String method) throws Exception {
+        String id = data.getString("id");
         int timeout = Math.max(1000, Math.min(data.getInt("timeoutMs"), 60_000));
         long deadline = SystemClock.elapsedRealtime() + timeout;
         HttpURLConnection connection = (HttpURLConnection) URI.create(url).toURL().openConnection();
         active.put(id, connection);
         try {
-            if (generation.get() != expectedGeneration || cancelled.remove(id)) {
+            if (cancelled.remove(id)) {
                 throw new java.io.IOException("Cancelled");
             }
             connection.setInstanceFollowRedirects(false);
@@ -64,7 +63,7 @@ final class NativeNetwork {
             int status = connection.getResponseCode();
             JSONArray responseHeaders = new JSONArray();
             for (Map.Entry<String, List<String>> entry : connection.getHeaderFields().entrySet()) {
-                // 只回传白名单键；上游其余响应头不进 JS，减少信息泄露面。
+                // 只传递协议层需要的响应头。
                 if (entry.getKey() == null || !NativePolicy.isResponseHeader(entry.getKey())) continue;
                 for (String value : entry.getValue()) {
                     responseHeaders.put(new JSONArray().put(entry.getKey()).put(value));
@@ -102,9 +101,29 @@ final class NativeNetwork {
         if (connection != null) connection.disconnect();
     }
 
-    void close() {
-        generation.incrementAndGet();
-        for (HttpURLConnection connection : active.values()) connection.disconnect();
-        active.clear();
+    byte[] artwork(String address) throws Exception {
+        if (!NativePolicy.isWebResource(address)) return null;
+        long deadline = SystemClock.elapsedRealtime() + 10_000;
+        HttpURLConnection connection = (HttpURLConnection) URI.create(address).toURL().openConnection();
+        try {
+            connection.setInstanceFollowRedirects(false);
+            connection.setConnectTimeout(5_000);
+            connection.setReadTimeout(5_000);
+            connection.setRequestProperty("Accept", "image/*");
+            if (connection.getResponseCode() != 200 || connection.getContentType() == null
+                    || !connection.getContentType().startsWith("image/")) return null;
+            try (InputStream stream = connection.getInputStream()) {
+                ByteArrayOutputStream content = new ByteArrayOutputStream();
+                byte[] chunk = new byte[16_384];
+                int count;
+                while ((count = stream.read(chunk)) != -1) {
+                    if (SystemClock.elapsedRealtime() > deadline || content.size() + count > 4_000_000) return null;
+                    content.write(chunk, 0, count);
+                }
+                return content.toByteArray();
+            }
+        } finally {
+            connection.disconnect();
+        }
     }
 }

@@ -27,6 +27,7 @@ final class NativePolicy {
             "ef-webview.gryphline.com",
             // 米游社/米哈游：签到、便笺与凭据派生（app/tools/miyoushe.py:61-70）
             "api-takumi.mihoyo.com",
+            "api-takumi.miyoushe.com",
             "act-nap-api.mihoyo.com",
             // 米游社活动记录接口与设备登录（community_activity_transport.py:72、
             // community_activity_provider.py:84-89）
@@ -49,6 +50,8 @@ final class NativePolicy {
             "public-operation-nap-sg.hoyoverse.com",
             // 库街区：签到、用户信息、短信登录（app/tools/kuro.py:327-450）
             "api.kurobbs.com",
+            // 皎皎角短信登录、凭据续期和签到。
+            "dnabbs-api.yingxiong.com",
             // 塔吉多与老虎用户中心（app/tools/taygedo.py:59-69,106）
             "bbs-api.tajiduo.com",
             "user.laohu.com",
@@ -220,7 +223,7 @@ final class NativePolicy {
                 || host.endsWith(".gsensebot.com");
     }
 
-    /** 放行极验官方域（含 http 明文，由 MIXED_CONTENT_NEVER_ALLOW 强制安全策略）；其余外域一律拒绝。 */
+    /** 放行验证码资源，由独立验证页的 CSP 限制加载范围。 */
     static boolean isCaptchaHost(String value) {
         try {
             URI uri = URI.create(value);
@@ -228,6 +231,12 @@ final class NativePolicy {
             String scheme = uri.getScheme();
             if (scheme == null || !(scheme.equals("https") || scheme.equals("http"))) return false;
             String host = uri.getHost().toLowerCase(Locale.ROOT);
+            if (scheme.equals("https") && (uri.getPort() == -1 || uri.getPort() == 443)) {
+                if (host.equals("dnabbs.yingxiong.com") && "/lib/ct4.js".equals(uri.getPath()))
+                    return true;
+                if (host.equals("captcha.alicaptcha.com") || host.equals("captchabak.alicaptcha.com")
+                        || host.equals("static.alicaptcha.com")) return true;
+            }
             return host.equals("geetest.com") || host.endsWith(".geetest.com")
                     || host.equals("geevisit.com") || host.endsWith(".geevisit.com")
                     || host.equals("geetest.net") || host.endsWith(".geetest.net")
@@ -251,6 +260,13 @@ final class NativePolicy {
         }
         if (asset.equals("runtime/engine-worker.js")) {
             return "default-src 'none'; script-src 'self' 'unsafe-eval' 'wasm-unsafe-eval'; connect-src 'self'";
+        }
+        if (asset.equals("assets/jiaojiaojiao-captcha.html")) {
+            String hosts = "https://captcha.alicaptcha.com https://captchabak.alicaptcha.com https://static.alicaptcha.com";
+            return "default-src 'none'; script-src 'self' https://dnabbs.yingxiong.com/lib/ct4.js " + hosts
+                    + "; style-src 'self' 'unsafe-inline' " + hosts + "; img-src data: blob: " + hosts
+                    + "; connect-src " + hosts + "; frame-src " + hosts + "; object-src 'none'; "
+                    + "base-uri 'none'; form-action 'none'; frame-ancestors 'self'; sandbox allow-scripts";
         }
         return "default-src 'self'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; "
                 + "img-src 'self' data: blob: https://doc.auto-mas.top https://data.akedata.wiki "

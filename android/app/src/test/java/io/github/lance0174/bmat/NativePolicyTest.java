@@ -28,6 +28,21 @@ public class NativePolicyTest {
         assertFalse(NativePolicy.isWebResource("https://data.akedata.wiki.evil.test/icon.png"));
     }
 
+    @Test public void jiaojiaojiaoCaptchaIsIsolatedFromTheApp() {
+        assertEquals("dnabbs-api.yingxiong.com",
+                NativePolicy.requestHost("https://dnabbs-api.yingxiong.com/user/signIn"));
+        assertNull(NativePolicy.requestHost("https://dnabbs-api.yingxiong.com.evil.test/user/signIn"));
+        assertNull(NativePolicy.requestHost("https://static.alicaptcha.com/assets/script.js"));
+        assertTrue(NativePolicy.isCaptchaHost("https://dnabbs.yingxiong.com/lib/ct4.js"));
+        assertTrue(NativePolicy.isCaptchaHost("https://static.alicaptcha.com/assets/script.js"));
+        assertFalse(NativePolicy.isCaptchaHost("https://dnabbs.yingxiong.com/pc"));
+        assertFalse(NativePolicy.isCaptchaHost("https://static.alicaptcha.com.evil.test/assets/script.js"));
+        String policy = NativePolicy.contentPolicy("assets/jiaojiaojiao-captcha.html");
+        assertTrue(policy.contains("sandbox allow-scripts"));
+        assertFalse(policy.contains("allow-same-origin"));
+        assertFalse(NativePolicy.contentPolicy("index.html").contains("alicaptcha.com"));
+    }
+
     @Test public void exportedNamesExcludePathsAndControlCharacters() {
         String name = NativePolicy.fileName("../account\nrecords.json");
         assertFalse(name.contains("/"));

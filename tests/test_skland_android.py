@@ -49,6 +49,8 @@ class SklandNativeFixture:
         response = httpx.Response(
             200, json=self.upstream(request), headers={"date": formatdate(usegmt=True)}
         )
+        if request.url.path == "/user/api/role/login":
+            response.headers["set-cookie"] = "ak-user-center=fixture-ark-session; Path=/; Secure; HttpOnly"
         body = response.content
         headers = list(response.headers.multi_items())
         if self.gzip_responses:
@@ -105,6 +107,7 @@ class SklandNativeFixture:
                 return {"code": 0}
             assert request.headers["x-account-token"] == "fixture-oauth"
             assert request.headers["x-role-token"] == "fixture-role-token"
+            assert request.headers["cookie"] == "ak-user-center=fixture-ark-session"
             if request.url.path.endswith("/gacha/cate"):
                 return {"code": 0, "data": [{"id": "normal"}]}
             assert request.url.path.endswith("/gacha/history")
@@ -130,6 +133,16 @@ class SklandNativeFixture:
                 "code": 0,
                 "data": {"cred": "fixture-cred", "token": "fixture-sign-token"},
             }
+        if url == skland.SKLAND_ENDFIELD_SIGN_URL:
+            # 终末地网页签到走独立签名档：platform 3 / vName 1.0.0，且 dId 必须是空串。
+            assert request.method == "POST"
+            assert request.content == b""
+            assert request.headers["sk-game-role"] == "3_87654321_1"
+            assert request.headers["cred"] == "fixture-cred"
+            assert request.headers["platform"] == "3"
+            assert request.headers["vname"] == "1.0.0"
+            assert request.headers["did"] == ""
+            return {"code": 0, "data": {"awards": []}}
         assert request.headers["did"] == "Bfixture-device"
         assert request.headers["cred"] == "fixture-cred"
         assert request.headers["sign"]
@@ -180,15 +193,13 @@ class SklandNativeFixture:
                     }
                 },
             }
-        if url == skland.SKLAND_ENDFIELD_SIGN_URL:
-            assert request.method == "POST"
-            assert request.content == b""
-            assert request.headers["sk-game-role"] == "3_87654321_1"
-            return {"code": 0, "data": {"awards": []}}
         if request.url.path == "/api/v1/game/attendance":
             if request.method == "GET":
                 return {"code": 0, "data": {"records": []}}
             assert json.loads(request.content)["uid"] == "12345678"
+            # 明日方舟签到仍用默认档，不能被终末地的签名档污染。
+            assert request.headers["platform"] == "1"
+            assert request.headers["vname"] == "1.21.0"
             return {"code": 0, "data": {"awards": []}}
         raise AssertionError(f"意外的森空岛请求：{request.method} {request.url.path}")
 
@@ -239,7 +250,7 @@ async def test_android_qr_save_restart_notes_and_sign(native_skland, compressed)
     runtime = AndroidRuntime(native_skland)
     client = await _initialize(runtime)
     try:
-        uid = (await client.post("/api/accounts")).json()["data"]["uid"]
+        uid = (await client.post("/api/accounts", json={"Name": "测试账号"})).json()["data"]["uid"]
         created = (await client.post("/api/login/skland/qr/create")).json()
         checked = await client.post(
             "/api/login/skland/qr/check",
@@ -342,7 +353,7 @@ async def test_android_failed_qr_save_keeps_previous_credential(native_skland, s
     runtime = AndroidRuntime(native_skland)
     client = await _initialize(runtime)
     try:
-        uid = (await client.post("/api/accounts")).json()["data"]["uid"]
+        uid = (await client.post("/api/accounts", json={"Name": "测试账号"})).json()["data"]["uid"]
         old_credential = json.dumps({"oauthToken": "fixture-old-oauth"})
         changed = await client.post(
             "/api/accounts/update",
