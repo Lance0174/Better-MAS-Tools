@@ -7,7 +7,7 @@
 | 路径 | 用途 |
 | --- | --- |
 | `/api/updates/check` | GET platform=windows/android、channel=stable/beta；仅查询本仓公开 Release，返回版本、说明、固定来源下载地址、大小及 SHA-256；不直接安装或接受用户下载地址 |
-| `/api/accounts` | 账号列表与新增；更新、删除等契约以OpenAPI为准 |
+| `/api/accounts` | GET 读取账号列表。POST 新建时提交 `Name`，去掉首尾空白后须为 1 至 80 字，可选 `Enabled`。更新、删除等契约见 OpenAPI |
 | `/api/accounts/roles` | POST accountId＋platform（森空岛/米游社/库街区/塔吉多）；复用已登录凭据发现游戏昵称、UID、区服，用于命名候选及抽卡授权，不查询便笺、不回传凭据；部分角色读取失败时返回 partial 与 warnings |
 | `/api/settings` | 读取/保存设置，YunmaToken始终脱敏；null保留旧密钥，空字符串清除 |
 | `/api/status` | 运行状态、北京时间today和各平台结果 |
@@ -20,6 +20,10 @@
 | `/api/login/kuro/sms/send` | sessionId＋完整极验4verification发送短信 |
 | `/api/login/kuro/sms/login` | sessionId＋smsCode登录，自动保存正式Token及设备标识 |
 | `/api/login/kuro/sms/cancel` | 取消会话和正在运行的自动验证 |
+| `/api/login/jiaojiaojiao/sms/create` | POST accountId＋phone，创建 5 分钟会话并返回官方人机验证配置 |
+| `/api/login/jiaojiaojiao/sms/send` | POST sessionId＋verification，转交用户本人完成验证后取得的原始 JSON，使用同一设备和通道发送短信 |
+| `/api/login/jiaojiaojiao/sms/login` | POST sessionId＋smsCode，确认 App 会话并保存。响应仅返回操作状态 |
+| `/api/login/jiaojiaojiao/sms/cancel` | POST sessionId，释放登录会话 |
 | `/api/gacha` | GET按game、playerUid、pool、page、pageSize查询记录及统计 |
 | `/api/gacha/fetch` | POST读取官方记录；source只在本次请求使用 |
 | `/api/gacha/fetch-cookie` | POST旧米游社Cookie入口保留契约但暂不开放，返回400且不读取账号或访问上游；明日方舟使用 `/fetch` 的 accountId 与 playerUid |
@@ -62,6 +66,10 @@ MAS 接入仅调用 `/mcp` 的 Streamable HTTP 入口，完成初始化、工具
 签到结果的`games[].status`保留游戏与社区的合并完成状态。新版库街区结果另外提供`details`，每项包含`kind`（`game`或`community`）、`status`、`reward`和`reason`，用于分别展示游戏签到与库洛币签到；账号共享的社区签到只附在一条游戏结果中，统计时只计算一次。旧记录没有分项数据，`details`为空，不应据此推断游戏或社区单独成功；各分项的执行时间沿用所属结果的`signedAt`。
 
 记录ID保持字符串，避免超过JavaScript整数精度。仅统计已保存记录，不能保证官方保留期外历史完整。部分池失败以warnings返回，全部失败不会显示读取成功。
+
+皎皎角账号列表仅显示 `jiaojiaojiaoConfigured`。`/api/accounts/update` 省略 `JiaojiaojiaoToken` 时保留现有绑定，传空串解绑，传入 App 凭据 JSON 时更新绑定。短信登录使用本机存储保存会话。签到结果分别显示二重螺旋游戏奖励和皎皎角社区签到，沿用统一的手动与定时签到入口。
+
+鸣潮请求 JSON 的 `cardPoolId` 对应官方链接的 `resources_id`。终末地优先按官方卡池元数据取得角色卡池，元数据不可用时读取已知卡池并返回提示。
 
 `/api/wiki/calendar` 与 `/api/wiki/calendar-all` 的数据来自`app/services/game_calendar.py`：本机缓存`calendar-<game>.json`的TTL为`CACHE_TTL`＝30分钟，TTL内直接用缓存；过期后向上游取数，取不到就回落到上次成功结果，并在`message`里说明数据是多久之前取的。每条结果都带`source`，区分`sra`（刚取到）、`cache`（TTL内的本机缓存）、`stale-cache`（上游失败后的兜底）、`local`（本机解包索引）与`none`（无任何数据）。取不到数据不算错误：那一个游戏的`data`为空列表、`message`说明原因，不影响其它游戏，也不会让整个请求失败。
 

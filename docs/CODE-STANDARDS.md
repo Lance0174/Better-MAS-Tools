@@ -8,13 +8,13 @@
 
 - `app/`、`main.py`、`scripts/`、`tests/` 下的 Python 代码。
 - `frontend/src`、`frontend/electron` 下手写的 Vue/TS 代码。
-- `android/` 下手写的 Java、Gradle 脚本。
+- `android/` 下手写的 Java、Kotlin 与 Gradle 脚本。
 - 上述区域的注释、docstring、提交信息、文档。
 
 不适用（改了也会被生成流程覆盖）：
 
 - `frontend/src/api/`：OpenAPI 生成物。
-- `android/app/src/main/assets/`：`scripts/prepare-android.py` 生成。
+- `android/app/build/native-prepared/`：`scripts/prepare-android-native.py` 生成。
 - `deploy/worker/` 下的依赖产物与打包结果。
 - `CHANGELOG.md` 的版本汇总段：由 `scripts/changelog.py release` 写入。
 

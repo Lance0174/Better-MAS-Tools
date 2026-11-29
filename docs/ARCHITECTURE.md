@@ -23,6 +23,7 @@ flowchart LR
 | `app/api` | 输入输出转换和固定的登录错误信息，不承载上游工作流 |
 | `frontend/src` | 账号、签到、便笺、抽卡、MAS 和设置页面；持久状态以后端为准 |
 | `frontend/electron` | 单实例、窗口、独立后端启动、健康检查、受限官方更新和退出管理；不暴露 Node 到渲染页 |
+| `android/app/src/main/java` | Kotlin / Compose / Miuix 界面、应用进程的嵌入式引擎和 Android 系统适配 |
 
 `CommunityAccount` 是兼容原社区编排字段读写的小包装，不迁入完整 ConfigBase 或专项任务管理器。签到与便笺使用各自执行锁；用户修改账号和设置时检查是否有执行中的请求。配置写盘完成后才更新内存；请求取消时等待已开始的写盘完成，保持文件与内存一致。
 
@@ -48,6 +49,8 @@ Cloudflare 部署暂缓，以下 Workers 结构仅为保留实现，不列入当
 
 ## 双端界面与软件更新
 
-界面权威见 `docs/UI-STANDARDS.md`。Android 使用独立前端构建及平台标记，服务端以 mas_enabled=False 构建，源码包排除 MAS / relay 模块；隐藏导航之外也不能通过路由、接口进入管理功能。
+界面规范见 `docs/UI-STANDARDS.md`。Android 的嵌入式业务入口以 `mas_enabled=False` 创建进程内 ASGI 应用，源码包排除 MAS 和远端控制模块。
+
+应用进程持有一个 Chaquopy CPython 解释器和 Python 异步事件循环。Compose 显示启动状态和页面，Kotlin 进程内调度业务。Keystore 读取完成后开放页面，资料库缓存延后至首次使用。本机网络、文件和更新由 Android 实现。官方人机验证在单独的 WebView 内运行，唯一返回内容是本次验证结果。 [Android 工程](../android/README.md)
 
 `app/tools/update_release.py` 纯解析版本及官方资产；`app/services/updates.py` 只读取本仓 GitHub 公开元数据；`app/models/updates.py` 单独维护更新契约，避免继续扩大通用 schema。API 不接收任意地址。桌面受限 IPC 在主进程校验来源、大小与摘要，Windows 便携版由退出后的短任务备份旧 EXE、替换并重启；ZIP 版启动新的便携包。Android 的 UpdatePolicy / UpdateInstaller 检查来源、摘要、包名、递增版本和固定证书，通过只读 Provider 交给系统安装器。安装由用户主动确认，应用数据目录不迁移、不删除。

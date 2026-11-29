@@ -4,7 +4,7 @@
 
 ## 技术与来源
 
-本仓使用 Vue 3、TypeScript、Ant Design Vue 4 和 `@ant-design/icons-vue`。Miuix 是 Kotlin Compose Multiplatform 组件库，许可证 Apache-2.0；本轮采用其设计方向，在现有 Vue 技术栈中独立实现外观和交互，不引入 Compose 运行时、不宣称安装了 Miuix Vue 包。未来迁移 Compose 只是备选方案，需要单独评估。
+桌面和 Web 使用 Vue 3、TypeScript、Ant Design Vue 4 和 `@ant-design/icons-vue`，沿用已审核的 Miuix 风格。Android 页面使用 Kotlin、Compose 与官方 Miuix 库，由 `NativeApp.kt` 应用 `MiuixTheme` 和 `Scaffold`。
 
 - [Miuix 官方组件](https://compose-miuix-ui.github.io/miuix/zh_CN/components/)
 - [Miuix 接入说明](https://compose-miuix-ui.github.io/miuix/zh_CN/guide/getting-started)
@@ -29,9 +29,9 @@
 - 浅色画布 `#f5f5f5`、卡片白色；深色画布 `#101114`、卡片 `#1c1d21`。主操作蓝色，正文与按钮文字满足可读对比度。
 - 卡片圆角 22–24px、控件 12–16px；布局间距按 4/8 倍数。桌面内容留白 24–40px，手机 16–20px。
 - 不添加品牌大抬头、英文页码、编号导航、工业网格、黄色强调、切角或额外装饰刻度。页面只保留清楚的中文标题与真实操作。
-- 主题唯一来源为 `frontend/src/composables/useTheme.ts`，公共样式在 `frontend/src/style.css`；颜色用实际已定义的 `--ant-*` / `--app-*`，不在页面另建配色。
+- Vue 外观由 `frontend/src/composables/useTheme.ts` 和 `frontend/src/style.css` 管理。Android 主题由进程内设置和 Miuix 色板管理。
 - 浮层与主卡片层级清晰。Android 和减少动态效果时降低特效；按应用深浅主题检查，不仅检查系统主题。
-- Android 保留系统自动转色适配。应用外观偏好统一保存并同步到页面；切换失败应修复状态覆盖与系统外观通知，不通过关闭系统自动转色处理。
+- Android 支持跟随系统、浅色和深色，主题选择保存到加密配置，Compose 同时更新界面和系统栏。验证页沿用 Android 的 WebView 外观处理。
 
 ## 页面与平台
 
@@ -52,10 +52,10 @@
 - 手机多账号、角色、记录来源和外观选项从底部展开；长列表可搜索。账号排序使用上移/下移操作，桌面保留拖动。
 - 日历月格使用真实活动时间并统一北京时间，选中日期再次点击可回到全部活动；无日期的活动保留在全部列表，不能猜测日期。
 - 安卓界面以320/390px为基础，按钮至少44px；低高度弹层的外框、内容层与内部分组共同限制高度，由表单内容区滚动，底部操作始终可达。Windows保留侧栏与表格，沿用同一配色、卡片和表单层级。
-- `scripts/verify-ui.cjs` 检查构建后的正式页面（合成HTTP响应、独立浏览器目录、禁止外部联网）；`scripts/verify-android.cjs` 验证离线打包的真实前端/引擎流程。两者均不能替代真机或真实上游验收。
+- `scripts/verify-ui.cjs` 用合成响应检查 Web 页面。Android 使用隔离设备运行 APK，覆盖系统控件、界面和引擎。
 
 ## 验证
 
-前端门禁是 `yarn lint`、`yarn typecheck`、`yarn test`、`yarn build`。检查 1440px、390px、320px 的深浅主题、所有正式路由及长文本。对弹窗检查低高度、滚动、关闭与确认操作。Android 额外构建 `vite build --mode android`，执行 `scripts/verify-android.cjs`，确认直接访问 MAS 路由也无法进入。
+Web 门禁使用 `yarn lint`、`yarn typecheck`、`yarn test`、`yarn build`。Android 门禁使用 Gradle 构建、单测和 Lint，并在隔离设备检查启动、导入导出、深浅主题、系统返回和窄屏弹层。
 
-- Android 安全区域由原生根容器统一处理系统栏、刘海和输入法，关闭 Decor 的重复避让并消费已处理的窗口边距；网页的 `--app-safe-area-top/bottom` 为零。浏览器继续使用 `env(safe-area-inset-*)`，不按机型写死通知栏高度，不关闭 Android 自动转色。
+- Android 采用边到边窗口，`Scaffold` 使用 `WindowInsets.safeDrawing` 统一处理系统栏、刘海和输入法边距。

@@ -80,7 +80,7 @@ Android 产物必须用同一枚证书签名，否则老用户覆盖安装会被
 推送 `v*` 标签后触发两条发布流水线（`windows-release.yml`、`android-release.yml`）：
 
 1. **guard 守门**：`changelog.py guard --tag` 校验 tag 与 CHANGELOG 版本一致、六处版本生成物一致（pyproject / package.json / app/version.py / uv.lock / android versionName / android versionCode）、`changelog.d` 已清空；
-2. **构建**：Windows 走 `scripts/build-desktop.ps1 -Zip`，脚本本身只做 `uv sync`（锁定依赖）、`yarn install --immutable` + `yarn typecheck` + `yarn build`、PyInstaller 打包后端、`electron-builder` 出产物；`ruff`、`pytest`、`verify_upstream.py`、`yarn lint`、`yarn test` 与 `scripts/verify-desktop.py` 由同一次运行里的“Check source and desktop runtime”步骤单独执行，不在构建脚本内。Android 走 `prepare-android.py` + `./gradlew --no-daemon :app:assembleRelease :app:testDebugUnitTest :app:lintDebug :app:lintRelease`；
+2. **构建**。Windows 使用 `scripts/build-desktop.ps1 -Zip`，同次运行的“Check source and desktop runtime”执行源码与产物校验。Android 使用 `scripts/prepare-android-native.py` 及 `./gradlew --no-daemon :app:assembleRelease :app:testDebugUnitTest :app:lintDebug :app:lintRelease`。
 3. **草稿 Release**：按 `changelog.py release-note` 生成的版本段正文创建 **draft** Release，上传产物；
 4. **统一公开**：平台工作流只上传草稿资产；`finalize-release.yml` 等待同一 tag 和提交的 Windows、Android 工作流都成功，再核对五份资产、GitHub 摘要、两份校验清单和 CHANGELOG 正文，最后公开。任一失败都保持草稿。
 

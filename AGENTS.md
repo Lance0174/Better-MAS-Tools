@@ -75,22 +75,20 @@ app/utils    → 只依赖标准库与第三方库
 
 | 路径 | 职责 |
 | --- | --- |
-| `app/core/android_runtime.py` | 手机前台运行编排入口（app/core：编排） |
+| `app/core/android_runtime.py`、`app/core/android_embedded.py` | 初始化、进程内 API 请求和前台签到编排 |
 | `app/services/android.py` | 安卓存储/网络原生适配（app/services：本机存储、外部连接） |
-| `frontend/src/services/android.ts` | 前端安卓桥：引擎启动、消息端口、本地请求适配 |
-| `frontend/src/utils/download.ts` | 文件保存/分享工具（纯前端工具） |
-| `android/` | Gradle + WebView + Pyodide 运行时工程 |
-| `scripts/prepare-android.py` | 构建前端并同步安卓离线资源 |
-| `scripts/verify-android.cjs` | 在 Electron 里跑打包资源的前端/引擎隔离回归 |
+| `android/` | Gradle、Kotlin、Compose、Miuix 与 Chaquopy 嵌入式 CPython |
+| `scripts/prepare-android-native.py` | 校验 Android wheel 并同步业务代码、图像、验证页和许可证 |
 
-- `android/app/src/main/assets/` 是生成目录，由 `scripts/prepare-android.py` 写入，禁止手改。
+- `android/app/build/native-prepared/` 来自准备脚本。页面走 Compose 与 Miuix，Kotlin 使用 Android 字符串资源。官方人机验证使用隔离 WebView。
+- 启动先显示本机界面，后台读取 Keystore 后进入首页。资料库、外网请求和前台签到在初始化后运行。
 - 新安卓代码按上表分层落位，不散落到 `app/` 或 `frontend/src/` 根目录。
 - 安卓端不监听端口，网络与持久化经原生桥转交系统；不要为了省事在手机路径上开 socket。
 
 ## 7. 前端栈与生成代码
 
 - 前端使用 Vue 3（`<script setup>`）+ TypeScript + Ant Design Vue 4，构建用 Vite，包管理 Yarn 4.9.1。
-- UI 按 [docs/UI-STANDARDS.md](docs/UI-STANDARDS.md) 的已审核 Miuix 风格实施，实际组件仍来自 Ant Design Vue。Miuix 原库是 Compose 库，不能声称已作为 Vue 组件导入。Android 不包含 MAS 管理或远端控制；桌面入口统一叫“MAS 管理”。
+- Vue 页面使用 Ant Design Vue 并遵循已审核的 Miuix 风格。Android 原生界面通过 Compose 使用 Miuix 原库。Android 的功能范围为本机社区工具，桌面入口统一叫“MAS 管理”。 [界面与组件约定](docs/UI-STANDARDS.md)
 - API 从 OpenAPI 生成，禁止手改 `frontend/src/api`。后端模型变更后：先 `scripts/export_openapi.py`，再在 frontend 目录 `yarn openapi`。
 - Ant Design Vue 组件在 `frontend/src/main.ts` 统一注册；新组件先加进那里的字母序列表，再在页面里直接用。
 - 只维护 zh-CN，不新增 en-US。所有用户可见文案必须进 `frontend/src/i18n/locales/`（`zh-CN.ts`、`standalone.ts`），组件与视图里禁止硬编码中文；代码里用 `t('namespace.key')`。
@@ -195,14 +193,13 @@ powershell -File scripts/start-desktop.ps1          # 启动已打包版本
 安卓（先设 `JAVA_HOME`、`ANDROID_SDK_ROOT`、`ANDROID_HOME`、`GRADLE_USER_HOME`）：
 
 ```powershell
-.venv\Scripts\python.exe scripts/prepare-android.py --skip-frontend
-# --skip-frontend 前先在 frontend 执行 yarn vite build --mode android
+$env:BMT_BUILD_PYTHON = (Get-Command python).Source # Python 3.12
+.venv\Scripts\python.exe scripts/prepare-android-native.py
 # android 目录
 .\gradlew.bat --no-daemon :app:assembleDebug :app:assembleRelease :app:testDebugUnitTest :app:lintDebug :app:lintRelease
 # 发布产物：android/app/build/outputs/apk/release/app-release.apk
 # 发布前：scripts/verify-android-signing.py 校验实际 APK 的固定证书
-# 打包资源界面回归（不进 CI）
-frontend\node_modules\electron\dist\electron.exe scripts/verify-android.cjs
+# 在隔离设备上测试首次启动、离线重启、覆盖安装和系统返回
 ```
 
 变更碎片与发版：
@@ -236,7 +233,7 @@ frontend\node_modules\electron\dist\electron.exe scripts/verify-android.cjs
 | 禁止 | 原因 / 替代做法 |
 | --- | --- |
 | 手改 `frontend/src/api/**` | 生成物；改后端模型后 export_openapi.py + yarn openapi |
-| 手改 `android/app/src/main/assets/**` | 由 prepare-android.py 生成 |
+| 手改 `android/app/build/native-prepared/**` | 由 prepare-android-native.py 生成 |
 | 组件里写死中文 | 文案进 `frontend/src/i18n/locales/` |
 | 提交凭据、日志、`data/`、`local/` | 隐私与许可证要求 |
 | 未经要求 commit / push / 建远程 / 发版 / 改版本号 | 发布边界 |

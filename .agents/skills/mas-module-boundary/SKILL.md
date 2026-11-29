@@ -14,4 +14,4 @@ description: Better-MAS-Tools 后端分层、依赖方向和 Android 能力边�
 - tools 处理纯解析、转换和平台协议，可依赖 models / utils。
 - models 不依赖其它层；utils 只依赖标准库与第三方库。
 
-不反向 import，不在 API 重复业务规则。优先扩展现有模块；确需新模块时说明职责。Android 运行入口、存储 / 网络桥按 AGENTS 第 6 节落位，禁止开 socket。生成资源通过 prepare-android.py 产出。
+遵循分层依赖，在 core 编排业务。Android 入口、存储和网络按 AGENTS 第 6 节落位。Chaquopy 在应用进程内调用业务接口，生成资源通过 `scripts/prepare-android-native.py` 产出。

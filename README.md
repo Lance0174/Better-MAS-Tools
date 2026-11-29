@@ -7,11 +7,11 @@ Better-MAS-Tools（更好的MAS工具包）目前提供 MAS 已集成游戏社�
 | 功能 | 当前能力 |
 | --- | --- |
 | 账号 | 多账号组、启停、编辑、删除和拖动排序 |
-| 登录 | 米游社、森空岛扫码获取完整凭据；库街区手机号短信登录（自动或人工验证）；塔吉多一次性账号密码登录；已有凭据录入 |
-| 签到 | 库街区、森空岛、米游社游戏签到、塔吉多及云游戏签到，保留奖励、已签、失败和时长上限等结果 |
+| 登录 | 米游社、森空岛扫码，库街区及皎皎角短信绑定，塔吉多账号密码登录，也支持录入已有凭据 |
+| 签到 | 库街区、森空岛、米游社、塔吉多、皎皎角及云游戏，显示奖励、已签、失败和时长上限等结果 |
 | 米游币 | 米游社日常任务执行与验证码人工复核，按账号合并进签到结果 |
 | 日常便笺 | 明日方舟、终末地、原神、星穹铁道、绝区零、鸣潮；按游戏显示资源和日常，不显示经验 |
-| 抽卡记录 | 米家三游戏优先用 Cookie 获取，明日方舟/终末地优先用森空岛授权；支持官方链接、BMASC JSON、米家 Starward/UIGF 和终末地小黑盒补录 |
+| 抽卡记录 | 仅明日方舟支持按已绑定的森空岛账号读取。其他游戏支持官方链接或文件导入，终末地还支持小黑盒补录 |
 | 自动签到 | 启动时签到、每天按北京时间定时签到；失败后可手动重试 |
 | 过码 | 免费本地滑块、人工验证与云码（付费）三种方式，密钥在“设置”中配置 |
 | 远端 | 自建 Linux/Docker 后端；Cloudflare 部署暂缓 |
@@ -22,7 +22,7 @@ Better-MAS-Tools（更好的MAS工具包）目前提供 MAS 已集成游戏社�
 | 内置教程 | 首次启动自动弹出，完成或跳过后不再自动出现；可在“设置 → 重新查看引导”打开 |
 | 诊断日志 | 程序内查询、级别筛选、日志编号关联和导出；终端与文件同步记录阶段、耗时和失败调用栈 |
 
-塔吉多日常便笺未接入。鸣潮便笺取自库街区小组件，只显示结晶波片；体力已满（上游返回 `refreshTimeStamp <= 0`）时不显示倒计时，库洛服务器时间异常时按本地时间纠正回满时间。本期按需求不包含通知模块。
+鸣潮便笺展示库街区提供的结晶波片、活跃度、电台、周本等数据。异环与皎皎角目前提供签到，日常便笺暂未开放。皎皎角的原始贡献来自 ZEROPOINTIX，见 [来源与项目归属](NOTICE.md#皎皎角社区贡献)。
 
 资料库的昵称表 `app/tools/data/endfield_aliases.json` 位于源码目录里，并由 `.gitignore` 的 `!app/tools/data/`、`!app/tools/data/endfield_aliases.json` 从 `data/` 忽略规则中反选出来；`scripts/build-desktop.ps1` 打包时用 `--add-data` 显式收集到 `app/tools/data`（PyInstaller 只跟着 import 走，不会自动带上非 Python 数据文件），`scripts/verify-desktop.py` 在发行包里缺这个文件或内容为空时直接报错。若发现昵称、简称与同音字全部搜不到，通常是包不是由该脚本构建、或 `app/tools/data` 缺失，按下面的构建步骤重做即可。
 
@@ -45,7 +45,7 @@ frontend\out\win-unpacked\BetterMASTools.exe
 首次打开是空账号：
 
 1. 在“社区签到”中点击“添加账号”，输入便于识别的账号名称。
-2. 选择对应社区。米游社、森空岛点击“扫码登录”，在对应社区 App 中完成扫码确认；塔吉多可以在账号密码区域登录。
+2. 选择对应社区。米游社、森空岛在对应社区 App 中确认扫码。皎皎角在本工具中完成官方人机验证，再用短信验证码绑定。塔吉多可使用账号密码登录。
 3. 内置登录成功会保存该社区凭据；账号名称及其他手动修改仍需点击“保存”。登录密码只用于当次请求，不存盘。
 4. 返回列表点击“立即签到”，在下方查看各社区的游戏、奖励与失败原因。
 5. 打开“日常便笺”查询绑定角色。外部 Cookie 可能只有签到字段，缺少便笺需要的 stoken、mid 等信息；内置扫码会沿用原 MAS 的完整补全链路。上游风控、凭据失效或未绑定角色会按实际状态显示。
@@ -133,35 +133,9 @@ powershell -File scripts/build-desktop.ps1 -Zip
 
 GitHub 的 **Actions → Windows Release → Run workflow** 可进行构建验证，产物保存在该次运行的 Artifacts 中。发布版本时，先更新 `CHANGELOG.md` 并同步版本，然后推送匹配版本的 `vX.Y.Z` 标签；工作流会在 Windows 环境构建 ZIP 和便携 EXE，实际检查包内滑块识别、空数据启动与退出，通过后发布到 Releases。已正式发布的版本不会被工作流覆盖。
 
-本轮提供 Windows 自动构建。Android 本地客户端（WebView + Pyodide 引擎）位于 `android/` 工程，见下方"构建安卓 APK"。
-
 ## 构建安卓 APK
 
-安卓端将前端构建产物、Python 后端源码与 Pyodide 运行时打进 APK，在手机 WebView 内本地运行，网络与持久化经原生桥转交系统。所有命令默认从仓库根目录执行；文档不依赖开发机目录。产物为 debug 签名，直接安装测试。
-
-准备 Python 3.12、Node.js 22、Yarn 4、JDK 17、Android SDK platform 35 和 build-tools 35.0.0。先在当前终端设置本机工具链环境变量：`JAVA_HOME` 指向 JDK 17，`ANDROID_SDK_ROOT` 指向 Android SDK；脚本会将 `ANDROID_HOME` 设为同一 SDK 路径。Gradle Wrapper 使用 8.14，首次运行允许联网下载发行包；已缓存发行包后可追加 `--offline`。
-
-```powershell
-# 项目根目录
-if (-not $env:JAVA_HOME -or -not $env:ANDROID_SDK_ROOT) {
-    throw 'Set JAVA_HOME (JDK 17) and ANDROID_SDK_ROOT (Android SDK) first.'
-}
-$env:ANDROID_HOME = $env:ANDROID_SDK_ROOT
-$env:GRADLE_USER_HOME = Join-Path (Get-Location) 'local/gradle'
-
-uv sync --locked --dev --extra captcha --link-mode=copy
-Push-Location frontend
-try { yarn install --immutable; yarn build } finally { Pop-Location }
-.venv\Scripts\python.exe scripts/prepare-android.py --skip-frontend
-Push-Location android
-try { .\gradlew.bat --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug } finally { Pop-Location }
-```
-
-上面这条 Gradle 命令的任务集与 `.github/workflows/android-release.yml` 一致（CI 在 Linux 上用 `./gradlew --no-daemon :app:assembleDebug :app:testDebugUnitTest :app:lintDebug`，Windows 本地用 `gradlew.bat`）：打包 debug APK 的同时跑 Java 单测与 lint，不只出产物。
-
-离线重复构建时，将最后一条 Gradle 命令改为 `.\gradlew.bat --no-daemon --offline :app:assembleDebug :app:testDebugUnitTest :app:lintDebug`，并为资源准备脚本增加 `--offline`；前提是本地缓存已包含清单中的 Pyodide 资源。构建工具链的实际目录只应存在于环境变量或本机配置中，不要写入仓库文档。
-
-APK 输出在 `android/app/build/outputs/apk/debug/app-debug.apk`。`scripts/prepare-android.py` 会按 `android/runtime/manifest.json` 下载并校验 Pyodide 资源；离线缓存缺失时按脚本提示准备缓存。`scripts/install-worker-deps.py` 仅用于 Cloudflare Workers，不是 Android 构建前置步骤。工程结构、文件职责与约束见 [android/README.md](android/README.md) 与 [部署说明](docs/DEPLOYMENT.md)。
+Android 界面使用 Kotlin、Compose 和 Miuix。Chaquopy 在应用进程内运行共享业务代码。使用 Python 3.12、JDK 17 和 Android SDK 35 构建。 [构建命令与固定签名](docs/ANDROID.md) · [Android 工程说明](android/README.md)
 
 安卓端深色跟随系统、启动优化与验证码放行已内置；真机行为（锁屏后台限制、触控验证码）以安装实测为准。
 

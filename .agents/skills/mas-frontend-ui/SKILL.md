@@ -9,7 +9,7 @@ description: Better-MAS-Tools 已审核的 Miuix 风格、Ant Design Vue 组件�
 
 先读 `docs/UI-STANDARDS.md`，其中的风格和组件映射是唯一视觉基线。
 
-Miuix 官方参考：https://compose-miuix-ui.github.io/miuix/zh_CN/components/ 。它是 Compose 库（Apache-2.0），本仓保留 Vue 3 + Ant Design Vue 4，独立实现其外观；不要安装或虚构 Miuix Vue 组件。
+Android 页面使用 Kotlin、Compose 与官方 Miuix 库（Apache-2.0），在 `NativeApp.kt` 统一应用 `MiuixTheme`。Vue 3 页面用 Ant Design Vue 4 实现已审核的 Miuix 风格。 [Miuix 官方组件](https://compose-miuix-ui.github.io/miuix/zh_CN/components/)
 
 浅灰 / 深黑画布、实色卡片、蓝色操作、22–24px 卡片圆角；桌面侧栏、手机悬浮底栏。无品牌抬头、工业网格、编号或黄色装饰。主页先活动轮播和紧凑签到摘要，再两张便笺 / 提醒；首页背景限于便笺头部，读数用实色底；完整便笺复用既有 MAS 卡片及原背景，不丢任务、UID 和更新时间。活动图按原图→版本图→原便笺背景回退，不用文字或游戏图标充当图片。移除“服务已连接”和正常加载的泛化成功条。Android 无 MAS 管理，桌面名称为“MAS 管理”。
 
@@ -19,4 +19,4 @@ Miuix 官方参考：https://compose-miuix-ui.github.io/miuix/zh_CN/components/ 
 
 检查 1440 / 390 / 320px 深浅主题和键盘焦点，弹窗长内容可滚动且按钮可达。主题变量审核见 references/css-variable-audit.md；桌面浮层见 references/electron-overlays.md。
 
-Android 安全区域由原生容器处理并消费窗口边距，网页不重复叠加；浏览器保留环境安全区域，不硬编码机型高度，不关闭系统自动转色。
+Android 的 `Scaffold` 统一处理系统栏、屏幕缺口和输入法。主页使用通栏底部导航，账号编辑占满页面，流程内选择和确认从底部展开。系统、浅色和深色偏好持久化。验证用 WebView 仅在人机验证时创建。
