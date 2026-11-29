@@ -34,6 +34,9 @@ async def start(body: MasStartIn) -> MasStartOut:
             payload=body.model_dump(),
         )
         return MasStartOut(taskId=result["taskId"])
+    except ValueError:
+        # 地址校验等精确文案不能被通用兜底覆盖。
+        raise
     except Exception:
         raise ValueError("MAS 启动请求未确认，请先刷新运行状态再决定是否重试") from None
 
@@ -46,6 +49,8 @@ async def stop(body: MasStopIn) -> OutBase:
             "/api/dispatch/stop",
             payload=body.model_dump(),
         )
+    except ValueError:
+        raise
     except Exception:
         raise ValueError("MAS 停止请求未确认，请刷新运行状态") from None
     return OutBase(message="已请求 MAS 停止任务")

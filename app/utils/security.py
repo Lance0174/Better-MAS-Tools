@@ -49,8 +49,9 @@ def sanitize_log_message(message: str) -> str:
         r"(?:s|l|cookie|game|pass)[_-]?token(?:_v2)?|(?:lt|st|account|bbs)_?uid(?:_v2)?|"
         r"(?:lt|account)_?mid(?:_v2)?|mid|cred|oauth[_-]?token|authkey|"
         r"ticket|scan[_-]?code|sms[_-]?code|captcha_output|lot_number|"
-        r"geetest_(?:challenge|validate|seccode)|x-community-session|"
-        r"(?:Miyoushe|Skland|Kuro|Taygedo|CloudGenshin|Yunma)Token)"
+        r"geetest_(?:challenge|validate|seccode)|x-community-session|devcode|"
+        r"vjson|(?:Miyoushe|Skland|Kuro|Taygedo|CloudGenshin|Yunma|"
+        r"Jiaojiaojiao)Token)"
     )
     sensitive_patterns = [
         # JSON 字符串值，例如 "password": "..."

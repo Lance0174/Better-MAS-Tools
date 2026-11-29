@@ -8,6 +8,7 @@ from urllib.parse import urlsplit
 
 from app.services.network import network
 from app.utils.logger import get_logger
+from app.utils.security import sanitize_log_message
 
 logger = get_logger("云端同步")
 
@@ -77,8 +78,16 @@ async def sync_sign(
             base + "/api/session",
             json={"password": password},
         )
-        session_resp.raise_for_status()
-        session = session_resp.json()
+        # 不走 raise_for_status：httpx.HTTPStatusError 不是 ValueError，
+        # 会被全局兜底当成未知异常，用户只看到「操作未完成」而看不到密码错误。
+        if session_resp.status_code == 401:
+            raise ValueError("云端访问密码不正确，请检查后重试")
+        if session_resp.status_code >= 400:
+            raise ValueError("云端登录失败，请检查云端地址与访问密码")
+        try:
+            session = session_resp.json()
+        except ValueError:
+            raise ValueError("云端返回内容无法解析，请检查云端地址") from None
         if not isinstance(session, dict) or not session.get("key"):
             raise ValueError("云端登录失败，请检查访问密码与地址")
         headers = {"x-community-session": str(session["key"])}
@@ -100,11 +109,16 @@ async def sync_sign(
             },
             headers=headers,
         )
-        resp.raise_for_status()
-        data = resp.json()
+        if resp.status_code >= 400:
+            raise ValueError("云端签到未完成，请检查云端服务状态")
+        try:
+            data = resp.json()
+        except ValueError:
+            raise ValueError("云端返回内容无法解析，请检查云端地址") from None
         if not isinstance(data, dict) or data.get("code") not in (200, None):
             message = data.get("message", "云端签到未完成") if isinstance(data, dict) else "云端响应无效"
-            raise ValueError(message)
+            # 远端文案属于外部数据，与转发层一样先脱敏再回给客户端。
+            raise ValueError(sanitize_log_message(str(message)))
         results = data.get("data") or []
         if not isinstance(results, list):
             raise ValueError("云端返回结果格式无效")

@@ -14,6 +14,10 @@ logger = get_logger("上游请求")
 
 
 class DiagnosticClient(httpx.AsyncClient):
+    def __init__(self, *, log_business_message: bool = True, **options):
+        super().__init__(**options)
+        self.log_business_message = log_business_message
+
     async def request(
         self, method: str, url: httpx.URL | str, **options
     ) -> httpx.Response:
@@ -51,12 +55,16 @@ class DiagnosticClient(httpx.AsyncClient):
             if isinstance(payload, dict):
                 for key in ("retcode", "code", "status"):
                     code = payload.get(key)
-                    if isinstance(code, (str, int)):
+                    if type(code) is int or (
+                        isinstance(code, str)
+                        and len(code) <= 10
+                        and code.lstrip("-").isdecimal()
+                    ):
                         detail += f" {key}={sanitize_log_message(str(code))[:80]}"
                 code = payload.get("retcode", payload.get("code"))
                 failed |= code is not None and str(code) not in {"0", "200", "10000"}
                 message = payload.get("message", payload.get("msg"))
-                if failed and isinstance(message, str):
+                if self.log_business_message and failed and isinstance(message, str):
                     detail += f" 原因={sanitize_log_message(message)[:200]}"
         logger.log("WARNING" if failed else "DEBUG", detail)
         return response

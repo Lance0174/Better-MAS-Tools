@@ -15,6 +15,7 @@ from app.services import mas
 from app.services.network import network
 from app.tools.community_contract import CommunitySignInProgressError
 from app.utils.logger import get_logger
+from app.utils.security import format_exception_reason, sanitize_log_message
 
 logger = get_logger("执行层")
 
@@ -91,7 +92,11 @@ class RelayExecutor:
             response.raise_for_status()
             result = response.json()
             if not isinstance(result, dict) or result.get("code", 200) != 200:
-                raise ValueError(result.get("message", "转发层响应无效"))
+                # 云端 message 是远端数据，回显到界面与转发回传前都要过脱敏。
+                message = result.get("message") if isinstance(result, dict) else ""
+                raise ValueError(
+                    sanitize_log_message(str(message or "转发层响应无效"))
+                )
             return result
         raise ValueError("转发层登录后仍未完成请求")
 
@@ -126,7 +131,13 @@ class RelayExecutor:
             data = await self._execute(command_type, payload)
         except Exception as error:
             logger.opt(exception=error).warning(f"指令 {command_type} 执行失败")
-            await self._submit(command_id, False, {}, str(error))
+            # 异常原文可能带凭据或 URL 查询串，回传云端前统一脱敏。
+            await self._submit(
+                command_id,
+                False,
+                {},
+                format_exception_reason(error, stage=f"指令 {command_type} 未完成"),
+            )
         else:
             await self._submit(command_id, True, data, "")
 
