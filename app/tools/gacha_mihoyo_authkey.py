@@ -41,10 +41,10 @@ CHANNEL_UID_PREFIX = "5"
 
 # 版本线 -> 盐。来源见模块 docstring，顺序为新到旧：盐过期时上游会拒绝签名。
 _SALT_LINES: tuple[tuple[str, str], ...] = (
-    ("2.117.0", "4751cb5557bfad5e249e58462c39fb0a"),
+    (miyoushe.MIYOUSHE_VERSION, miyoushe.SALT_WEB),
     ("2.102.1", "yBh10ikxtLPoIhgwgPZSv5dmfaOTSJ6a"),
     ("2.60.1", "1OJyMNCqFlstEQqqMOv0rKCIdTOoJhNt"),
-    ("2.109.0", miyoushe.SALT_WEB),
+    ("2.109.0", "d9200c846b10886e8c874fc33c8f308b"),
 )
 
 # 上游用这两个码表示登录态本身失效；再换盐也不会成功，直接按登录失效回报。

@@ -9,6 +9,8 @@ import pytest
 
 from app.services.network import CommunityNetwork, network
 from app.tools import miyoushe, miyoushe_bbs
+from app.tools.community_activity_provider import CommunityActivityProvider
+from app.tools.community_activity_transport import CommunityActivityTransportError
 
 GAME_CFG = miyoushe.GAME_CONFIG["hk4e_cn"]
 
@@ -51,6 +53,44 @@ async def test_get_game_roles_tolerates_null_data(monkeypatch):
     )
 
     assert await miyoushe._get_game_roles("ltuid=1; cookie_token=x") == []
+
+
+@pytest.mark.asyncio
+async def test_saved_qr_session_reuses_app_role_contract_for_sign_and_account_editor(monkeypatch):
+    cookie = "stuid_v2=123; stoken=old; stoken_v2=v2_fixture; ltmid_v2=fixture_mid"
+    role = {"game_biz": "hk4e_cn", "region": "cn_gf01", "game_uid": "100002", "nickname": "合成旅行者"}
+
+    def handle(request):
+        assert request.url.host == "api-takumi.miyoushe.com"
+        assert request.url.path == "/binding/api/getUserGameRolesByStoken"
+        assert request.headers["x-rpc-client_type"] == "2"
+        assert request.headers["x-rpc-app_id"] == "ddxf5qt290cg"
+        assert request.headers["DS"]
+        assert set(request.headers["Cookie"].split("; ")) == {
+            "stuid=123", "stoken=v2_fixture", "mid=fixture_mid",
+        }
+        return httpx.Response(200, json={"retcode": "0", "data": {"list": [role]}})
+
+    _install_transport(monkeypatch, handle)
+    assert await miyoushe._get_game_roles(cookie) == [role]
+    provider = CommunityActivityProvider("米游社", cookie)
+    discovery = await provider.discover_roles(account_uid="fixture", account_name="合成账号")
+    assert discovery.roles[0].role_name == "合成旅行者"
+    assert discovery.roles[0].role_uid == "100002"
+
+
+@pytest.mark.asyncio
+async def test_role_discovery_keeps_legacy_cookie_and_reports_expired_session(monkeypatch):
+    def handle(request):
+        assert request.url.path == "/binding/api/getUserGameRolesByCookie"
+        assert "cookie_token=fixture" in request.headers["Cookie"]
+        return httpx.Response(200, json={"retcode": -100, "message": "upstream raw detail"})
+
+    _install_transport(monkeypatch, handle)
+    provider = CommunityActivityProvider("米游社", "ltuid=123; cookie_token=fixture")
+    with pytest.raises(CommunityActivityTransportError, match="重新登录") as error:
+        await provider.discover_roles(account_uid="fixture", account_name="合成账号")
+    assert "raw detail" not in error.value.reason
 
 
 @pytest.mark.asyncio

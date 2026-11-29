@@ -172,7 +172,7 @@ def test_qr_confirm_exchange_and_save_complete_credential(qr_client, monkeypatch
         raise AssertionError("意外的上游请求")
 
     _install_upstream(monkeypatch, handler)
-    uid = qr_client.post("/api/accounts").json()["data"]["uid"]
+    uid = qr_client.post("/api/accounts", json={"Name": "测试账号"}).json()["data"]["uid"]
     created = qr_client.post("/api/login/skland/qr/create").json()
     assert paths == ["/general/v1/gen_scan/login"]
     checked = qr_client.post(
@@ -213,7 +213,7 @@ def test_failed_exchange_does_not_overwrite_saved_credential(qr_client, monkeypa
         return httpx.Response(200, json={"status": 102, "msg": "扫码凭证已过期"})
 
     _install_upstream(monkeypatch, handler)
-    uid = qr_client.post("/api/accounts").json()["data"]["uid"]
+    uid = qr_client.post("/api/accounts", json={"Name": "测试账号"}).json()["data"]["uid"]
     qr_client.post(
         "/api/accounts/update",
         json={"accountId": uid, "data": {"SklandToken": "fake-old-token"}},

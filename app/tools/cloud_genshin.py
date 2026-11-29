@@ -37,6 +37,12 @@ from app.utils.logger import get_logger
 from app.utils.security import format_exception_reason
 
 from .community_contract import CommunitySignResult
+from .miyoushe import (
+    apply_miyoushe_token_updates,
+    derive_miyoushe_tokens,
+    prepare_miyoushe_session,
+    validate_miyoushe_cookie,
+)
 
 logger = get_logger("云原神签到")
 
@@ -239,43 +245,76 @@ async def _prepare_cloud_genshin_credential(
 
     value = validate_cloud_genshin_token(credential)
 
-    from .miyoushe import (
-        derive_miyoushe_cookie_token,
-        prepare_miyoushe_session,
-        validate_miyoushe_cookie,
-    )
-
     session = prepare_miyoushe_session(value)
     if not _MIYOUSHE_COOKIE_FIELDS.intersection(session.cookies):
         return value, False, ""
 
     validate_miyoushe_cookie(value)
     cookies = dict(session.cookies)
-    if not cookies.get("cookie_token"):
-        cookie_token, derived_uid = await derive_miyoushe_cookie_token(
+    session_uid = session.uid
+
+    async def refresh_tokens() -> None:
+        """用 stoken + mid 换票刷新 Cookie。"""
+
+        if not (cookies.get("stoken") and cookies.get("mid")):
+            return
+        tokens = await derive_miyoushe_tokens(
             stoken=cookies["stoken"],
             mid=cookies["mid"],
-            stuid=session.uid,
+            stuid=session_uid,
             proxy=proxy,
         )
-        cookies["cookie_token"] = cookie_token
-        if derived_uid:
-            session_uid = derived_uid
-        else:
-            session_uid = session.uid
-    else:
-        session_uid = session.uid
+        # 云原神 Web 登录对两代字段的兼容性不一致，cookie_token、
+        # cookie_token_v2、ltoken 都要带上，缺哪个都可能被判未登录。
+        apply_miyoushe_token_updates(cookies, tokens)
+        derived_uid = str(tokens.get("uid") or "").strip()
+        if derived_uid and derived_uid != session_uid:
+            # 换票返回的 uid 若与凭据内的不一致，combo token 会绑到另一个账号，
+            # 后续 wallet 查询等于拿别人的时长，必须拒绝而不是照抄。
+            logger.warning("换票返回的 UID 与凭据内 UID 不一致，沿用凭据原值")
+
+    # 缺 cookie_token 时没有可选凭据，只能先换票；有 cookie_token 时它可能已经
+    # 过期，先原样试一次，被上游判认证失效再换票重试，避免每次签到都多打一次换票。
+    exchanged = False
+    if not cookies.get("cookie_token"):
+        try:
+            await refresh_tokens()
+        except ValueError as error:
+            raise CloudGenshinAuthenticationError(
+                "米游社凭据已失效，无法登录云原神"
+            ) from error
+        exchanged = True
 
     device_id = str(cookies.get("_MHYUUID") or session.device_id).strip()
     device_fp = str(cookies.get("DEVICEFP") or "38d7fa104e5d7").strip()
-    payload = await _request_json(
-        client,
-        "POST",
-        _WEB_LOGIN_URL,
-        headers=_web_login_headers(device_id, device_fp),
-        json_body={"app_id": _APP_ID, "channel_id": _CHANNEL_ID},
-        cookies=cookies,
-    )
+
+    async def web_login() -> Mapping[str, object]:
+        return await _request_json(
+            client,
+            "POST",
+            _WEB_LOGIN_URL,
+            headers=_web_login_headers(device_id, device_fp),
+            json_body={"app_id": _APP_ID, "channel_id": _CHANNEL_ID},
+            cookies=cookies,
+        )
+
+    payload = await web_login()
+    if (
+        not exchanged
+        and str(payload.get("retcode")).strip() in _AUTH_EXPIRED_RETCODES
+        and cookies.get("stoken")
+        and cookies.get("mid")
+    ):
+        # 同一次签到只换一次票：刚换到的凭据再被判失效时重复换票只会拿到同一份
+        # 值，多打一次上游而已。
+        try:
+            await refresh_tokens()
+        except ValueError as error:
+            raise CloudGenshinAuthenticationError(
+                "米游社凭据已失效，无法登录云原神"
+            ) from error
+        payload = await web_login()
+
     if payload.get("retcode") not in (0, "0"):
         if str(payload.get("retcode")).strip() in _AUTH_EXPIRED_RETCODES:
             raise CloudGenshinAuthenticationError(

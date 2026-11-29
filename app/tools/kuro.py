@@ -346,13 +346,13 @@ BBS_HEADERS = {
     "User-Agent": "okhttp/3.11.0",
     "Host": "api.kurobbs.com",
     "Connection": "keep-alive",
-    "Accept-Encoding": "gzip, deflate, br",
+    "Accept-Encoding": "gzip, deflate",
     "Content-Type": "application/x-www-form-urlencoded",
     "source": "android",
     "osversion": "Android",
     "model": "2211133C",
-    "version": "2.2.0",
-    "versioncode": "2200",
+    "version": "2.2.1",
+    "versioncode": "2210",
     "channelid": "1",
     "lang": "zh-Hans",
     "countrycode": "CN",
@@ -406,6 +406,8 @@ def parse_kuro_credential(raw: str) -> tuple[str, str, str]:
 
 # 短信接口与请求字段参考 mxyooR/Kuro_login（MIT，文件头致谢保留）。
 KURO_CAPTCHA_ID = "3f7e2d848ce0cb7e7d019d621e556ce2"
+# 短信、验证和换 Token 继续配套使用 Kuro_login 已核对的版本。
+LOGIN_HEADERS = {**BBS_HEADERS, "version": "2.2.0", "versioncode": "2200"}
 
 
 async def request_kuro_sms(
@@ -415,7 +417,7 @@ async def request_kuro_sms(
     async with network.client(proxy=proxy, trust_env=False, timeout=20) as client:
         response = await client.post(
             "https://api.kurobbs.com/user/getSmsCode",
-            headers=_kuro_request_headers(BBS_HEADERS, "", device, distinct),
+            headers=_kuro_request_headers(LOGIN_HEADERS, "", device, distinct),
             data={"mobile": phone, "geeTestData": json.dumps(verification)},
         )
         _check_kuro_login_response(response, "短信发送")
@@ -442,7 +444,7 @@ async def login_kuro_sms(
     async with network.client(proxy=proxy, trust_env=False, timeout=20) as client:
         response = await client.post(
             "https://api.kurobbs.com/user/sdkLogin",
-            headers=_kuro_request_headers(BBS_HEADERS, "", device, distinct),
+            headers=_kuro_request_headers(LOGIN_HEADERS, "", device, distinct),
             data={"mobile": phone, "code": code, "devCode": device, "gameList": ""},
         )
         data = _check_kuro_login_response(response, "登录").get("data")

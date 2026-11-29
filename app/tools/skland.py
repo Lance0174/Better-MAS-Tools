@@ -1064,14 +1064,36 @@ async def _run_skland_sign_in(
     client: httpx.AsyncClient | None = None
     device_id = ""
 
-    async def get_sign_header(url: str, method, body, old_header, sign_token):
-        """获取带签名的请求头"""
+    async def get_sign_header(
+        url: str,
+        method,
+        body,
+        old_header,
+        sign_token,
+        *,
+        sign_profile: str = "skland",
+    ):
+        """获取带签名的请求头
+
+        sign_profile: 默认档（明日方舟等）为 platform 1 / vName 1.21.0 并带设备号；
+        终末地网页签到走 platform 3 / vName 1.0.0，并按参考实现把 dId 留空。
+        分档取值见 arknights-plugin 的 signProfile（tests/attendance.test.js 逐项断言）。
+        """
         p = parse.urlparse(url)
 
         assert client is not None
-        current_device_id = device_id or await get_cached_device_id(
-            proxy, client=client
-        )
+        if sign_profile == "skland_endfield_web":
+            # 参考实现给终末地 web 档的 deviceId 是空串，这里照抄它的档位定义。
+            # 同仓社区活动链路的终末地卡详情（web/v1/game/endfield/card/detail）
+            # 走同一档位却仍传真实设备号且工作正常，说明服务端对 dId 并不严格；
+            # 这条差异属既有链路，没有实测证据前不擅自对齐。
+            current_device_id = ""
+            platform, version = "3", "1.0.0"
+        else:
+            current_device_id = device_id or await get_cached_device_id(
+                proxy, client=client
+            )
+            platform, version = "1", "1.21.0"
         if method.lower() == "get":
             body_or_query = p.query or ""
         else:
@@ -1082,6 +1104,8 @@ async def _run_skland_sign_in(
             body_or_query=body_or_query,
             device_id=current_device_id,
             headers=old_header,
+            platform=platform,
+            version=version,
         )
 
     def copy_header(cred, token=None):
@@ -1295,6 +1319,7 @@ async def _run_skland_sign_in(
             "",  # 终末地签到不发 body，签名计算使用空字符串
             copy_header(cred, sign_token),
             sign_token,
+            sign_profile="skland_endfield_web",
         )
         headers.update(
             {

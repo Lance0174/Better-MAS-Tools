@@ -136,12 +136,19 @@ def _validate_taygedo(raw_token: str) -> object:
     return validate_taygedo_credential(raw_token)
 
 
+def _validate_jiaojiaojiao(raw_token: str) -> object:
+    from .jiaojiaojiao import parse_credential
+
+    return parse_credential(raw_token)
+
+
 _CREDENTIAL_VALIDATORS: dict[str, CredentialValidator] = {
     "SklandToken": _validate_skland,
     "MiyousheToken": _validate_miyoushe,
     "CloudGenshinToken": _validate_cloud_genshin,
     "KuroToken": _validate_kuro,
     "TaygedoToken": _validate_taygedo,
+    "JiaojiaojiaoToken": _validate_jiaojiaojiao,
 }
 
 

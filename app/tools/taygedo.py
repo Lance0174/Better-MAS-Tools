@@ -61,6 +61,7 @@ LAOHU_BASE_URL = "https://user.laohu.com"
 REFRESH_TOKEN_URL = f"{TAYGEDO_BASE_URL}/usercenter/api/refreshToken"
 USER_CENTER_LOGIN_URL = f"{TAYGEDO_BASE_URL}/usercenter/api/login"
 GAME_ROLES_URL = f"{TAYGEDO_BASE_URL}/usercenter/api/v2/getGameRoles"
+GAME_BIND_ROLE_URL = f"{TAYGEDO_BASE_URL}/apihub/api/getGameBindRole"
 GAME_RECORD_CARDS_URL = f"{TAYGEDO_BASE_URL}/apihub/api/getGameRecordCard"
 APP_SIGNIN_URL = f"{TAYGEDO_BASE_URL}/apihub/api/signin"
 GAME_SIGNIN_STATE_URL = f"{TAYGEDO_BASE_URL}/apihub/awapi/signin/state"
@@ -1286,6 +1287,14 @@ async def _get_taygedo_game_roles_with_status(
                     ),
                     timeout=30.0,
                 )
+                if response.status_code in (404, 405):
+                    # 参考 taygedo-auto-attendance 的单游戏绑定角色接口。
+                    response = await client.get(
+                        GAME_BIND_ROLE_URL,
+                        params={"uid": uid, "gameId": game_id},
+                        headers={"Authorization": access_token},
+                        timeout=30.0,
+                    )
                 data = _read_json(response, f"塔吉多角色({game_id})")
                 if not _is_code(data.get("code"), 0):
                     error = _api_error(f"塔吉多角色({game_id})", response, data)

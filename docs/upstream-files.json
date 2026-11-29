@@ -12,7 +12,7 @@
       "path": "app/tools/cloud_genshin.py",
       "source": "app/tools/cloud_genshin.py",
       "source_sha256": "f3b6a0b11dabb92a776ff173f6abcdbf15e6cee451d9395c87907361c29aa43e",
-      "standalone_sha256": "52e4cb989f7ce9322d668a50bf5d137948f7c5b4d62159e8170cfb4175d2d30a"
+      "standalone_sha256": "4eaa9ff28818dda2cfe57eb9c9a10abe23d0dc555fdc517bc7a9c038038803cb"
     },
     {
       "path": "app/tools/community_activity_parser.py",
@@ -24,7 +24,7 @@
       "path": "app/tools/community_activity_provider.py",
       "source": "app/tools/community_activity_provider.py",
       "source_sha256": "40bd765b943d1c9c0e9fb0383f882b2c2d0da7535145fb593140e061fb75eaf8",
-      "standalone_sha256": "20f391c36b7c304a0b7208e05ef89fcbed40d28b9c9b8f149da0f84448044412",
+      "standalone_sha256": "33e0c733e32c58e6a7dcc45d8876d32ceb69e8578fc3f3754561f180f6ab26d8",
       "synced_source_sha256": "86d3790dac92ffbc198d19d8751d903771461f46ee86616d423518fee11154fa",
       "synced_from": "b834a12358bf1e1d0fc25dc2207a681a228d7263"
     },
@@ -38,7 +38,7 @@
       "path": "app/tools/community_activity_transport.py",
       "source": "app/tools/community_activity_transport.py",
       "source_sha256": "52c87d8caa4520be0f19b23e237f8a13ec3727a314036bd8c9a0acd93b0499ba",
-      "standalone_sha256": "46b6db518f4ea3db4a1b55054873abb246e01aae508a44db0bdea1af05e0dec8"
+      "standalone_sha256": "3edafce55257d936768900266caeefc2819f0428f4f2b052cf22975ea0ed8f73"
     },
     {
       "path": "app/tools/community_contract.py",
@@ -50,13 +50,13 @@
       "path": "app/tools/community_credentials.py",
       "source": "app/tools/community_credentials.py",
       "source_sha256": "47e03f1dd7b20ec0f43c352d7eda6faf3ab9aa0a1cff6d92314b27226fdd6c5a",
-      "standalone_sha256": "5ae5ef4daf010b755fd12fe9d6254acf6a8937b286af8ca68abac0df2fd037ba"
+      "standalone_sha256": "619fcd14a3512cca0987553f015ff59dbe333632634393aaa3b821d4f1da5073"
     },
     {
       "path": "app/tools/community_sign_provider.py",
       "source": "app/tools/community_sign_provider.py",
       "source_sha256": "69dc9b8ee24ec7470c7573bc48f5933d740d97d8f19ba5abe5c36c0a09657f72",
-      "standalone_sha256": "ebc6c714207389d99190b29c5cab72bc8488d0a749c60eccd7d176aee29007a9",
+      "standalone_sha256": "9a9d53662c24de19dd7f93648d7c0f719b90c0a94c7eb5de365400187c11b8fd",
       "synced_source_sha256": "d942bd0ce893c655f03a8ecff13e4cc98af6dfc791ce41b4022c783d5326e283",
       "synced_from": "b834a12358bf1e1d0fc25dc2207a681a228d7263"
     },
@@ -72,13 +72,13 @@
       "path": "app/tools/kuro.py",
       "source": "app/tools/kuro.py",
       "source_sha256": "332b582bc269fde4d60a987ea16ddfb1ef6b5386e301c09e260566eecf4970fc",
-      "standalone_sha256": "c8dc346856e080b5abb37c6f400de8de6b0003103abfbe078ecdfb7b7b137faf"
+      "standalone_sha256": "1506253af74bcda626648a6dfdfa7a6d3df69c58ab95e08cbd5a8e369f25e7fc"
     },
     {
       "path": "app/tools/miyoushe.py",
       "source": "app/tools/miyoushe.py",
       "source_sha256": "79a75e488aadf8d5d5bc1f486b8cfa627470099abba921d3e35f603b631d8955",
-      "standalone_sha256": "2d087b0fac2f3c17799bcc37a4f99d2557251852a689d81378726ac85eccbd8f"
+      "standalone_sha256": "77392512dceac46f474ba9ebda03a31af221c50cac01b56eba50a5f4c0b4b8b0"
     },
     {
       "path": "app/tools/miyoushe_qr.py",
@@ -90,7 +90,7 @@
       "path": "app/tools/skland.py",
       "source": "app/tools/skland.py",
       "source_sha256": "9a6400579134a1247fe6b690dcaeab5251519d43103d02411e3a0ffb0a0fe137",
-      "standalone_sha256": "f4ed3b91f28c1bdc5a34300d399489e5e66774df5985f31729686c25ecdaad86",
+      "standalone_sha256": "6a819aaf3fd5687441350e9cf9209b067da6d2b82fb2f93d41fcec64fcd92cfe",
       "synced_source_sha256": "ade78966347b962f9fb98ddc32688f5883cdf17b927a32ced3e0913c8840b6d7",
       "synced_from": "b834a12358bf1e1d0fc25dc2207a681a228d7263"
     },
@@ -98,7 +98,7 @@
       "path": "app/tools/taygedo.py",
       "source": "app/tools/taygedo.py",
       "source_sha256": "c031dd3100ac85e0139f16c19d5a3dd8ac4046e4973c7cd353afa9e4dee40f48",
-      "standalone_sha256": "b52d07f5719c88cbec72f90d846e22e3d0c2d03a76381595061b8415fa338d08"
+      "standalone_sha256": "e1d3987b9a4d69b4d914a2b75e37ffd94e749fe0e32279b49758d4a69f06c60a"
     },
     {
       "path": "app/core/community_sign.py",
@@ -122,7 +122,7 @@
       "path": "app/utils/security.py",
       "source": "app/utils/security.py",
       "source_sha256": "8d58cefe67e744c915adca28e03fdf1a7c87fc618d39f84214a63082f23075a8",
-      "standalone_sha256": "863969193879ccbdadc2298927b645e8155a74a26266e2fbb960bebaf1f1fb0e"
+      "standalone_sha256": "bb71bfa0059b3ec2fe249d3f2f8f72b799085aa851c71310712e3da3217550d0"
     },
     {
       "path": "frontend/src/views/gamesign/CommunityActivityView.vue",
@@ -190,7 +190,7 @@
       "source": "app/models/schema.py",
       "extraction": "copyright header and community-only schema definitions, then independent contracts",
       "source_sha256": "b1f460335976f4fed7488b8e069a74b0e64405e051ccf604f363dd56140c8f70",
-      "standalone_sha256": "e5f450b1cb389643e24588a642c4540f4f852e3aee16de3100da6825f3c002ad"
+      "standalone_sha256": "541a0a646636bb8cc0386ccf4ade7933008a6737be03ec6a7c7f40408e036f64"
     },
     {
       "path": "frontend/src/i18n/locales/zh-CN.ts",
@@ -346,7 +346,7 @@
       "path": "app/tools/gacha.py",
       "origin": "Scighost/Starward、erzaozi/waves-plugin、gxy12345/arknights-plugin、bhaoo/endfield-gacha",
       "license": "Starward 为 MIT（全文见 docs/licenses/Starward.txt），其余三项仅协议参考",
-      "standalone_sha256": "e1d62e80fe5711d378f1cdeeb37d606855bace8be541cea7359d53fc60ed935f",
+      "standalone_sha256": "1d2881cc75f0436738d64139e6ed5996e6c4b53a4e33fde45127bdc3eb2e3def",
       "note": "抽卡分页、池类型与 UIGF 兼容按上述项目核对，导入转换在本仓独立实现，未复制实现源码。"
     },
     {
@@ -397,6 +397,27 @@
       "license": "MIT（Copyright (c) 2025 MX，全文见 docs/licenses/Kuro_login.txt）",
       "standalone_sha256": "9c123f8e0e4db4d655ff32b92a5f3e734df28d968c2f5cb3abd2bbf538cc2c77",
       "note": "滑块缺口距离与轨迹生成适配：保留上游轨迹流程，距离匹配改为 numpy 梯度相关，识别服务换成本仓云码客户端。"
+    },
+    {
+      "path": "app/tools/jiaojiaojiao.py",
+      "origin": "ZEROPOINTIX/5-in-1-auto-checkin（ZEROPOINTIX，零点是个实数）",
+      "license": "AGPL-3.0-or-later（全文见 LICENSE）",
+      "standalone_sha256": "1ca206b99cf5dc019d1c55d55d8083d2f249a259c72461910c4db945c5877d2c",
+      "note": "参考 bcd56d3 的 App 请求与签到协议及 22c85ec 的会话持久化修复。网络协议在 Python 中实现，账号使用本仓加密存储。"
+    },
+    {
+      "path": "frontend/src/views/gamesign/JiaojiaojiaoSmsLoginModal.vue",
+      "origin": "ZEROPOINTIX/5-in-1-auto-checkin（ZEROPOINTIX，零点是个实数）",
+      "license": "AGPL-3.0-or-later（全文见 LICENSE）",
+      "standalone_sha256": "283cc791daab6e1a024ac826f6a2c615bf6ded91c1f3acf38b7faf2029636c0d",
+      "note": "改编自 bcd56d3 的短信登录流程，沿用本仓双端弹层及生成的 HTTP 客户端。"
+    },
+    {
+      "path": "frontend/public/assets/jiaojiaojiao-captcha.js",
+      "origin": "ZEROPOINTIX/5-in-1-auto-checkin（ZEROPOINTIX，零点是个实数）",
+      "license": "AGPL-3.0-or-later（全文见 LICENSE）",
+      "standalone_sha256": "46f99701feeb7c0c20fd95d4c9c62aa3cf29dfce237d500c64f30d4474dbfaa7",
+      "note": "参考 bcd56d3 的人工验证流程，验证页使用独立沙箱与 CSP，运行时加载官方脚本。"
     }
   ],
   "scope": "Community accounts, login, sign-in, daily notes. Notification excluded by user decision.",
@@ -435,6 +456,15 @@
         "app/tools/community_sign_provider.py"
       ],
       "summary": "响应解码失败给出可读提示；逐角色失败原因透传；系统时间校验改用上游取时，不再依赖第三方接口"
+    },
+    {
+      "commit": "955bf94ff82f31c3b9d841f494bc2b755c8b0744",
+      "subject": "fix(community): 米游社 stoken_v2 换票签到并兼容云原神凭据（PR #2247）",
+      "files": [
+        "app/tools/miyoushe.py",
+        "app/tools/cloud_genshin.py"
+      ],
+      "summary": "通行证换票成为换票主链路，passport 域与 api-takumi 域降为回退；补 ltoken_v2 别名；-100 续签改按值判断而不是判键存在；换票报错只保留阶段与数值错误码；云原神同时写回两代 cookie、ltoken 与 uid"
     }
   ],
   "synced_at_note": "上述提交在独立项目中按函数级移植，未整体覆盖本地改造（凭据分层、多入口共用、云端 override_state）。",
@@ -450,6 +480,18 @@
       "url": "https://github.com/TomyJan/Yunzai-Kuro-Plugin",
       "usage": "库街区鸣潮小组件（结晶波片便笺）公开接口协议参考；未复制其源代码（MPL-2.0）。",
       "license": "MPL-2.0"
+    },
+    {
+      "name": "ZEROPOINTIX/5-in-1-auto-checkin（ZEROPOINTIX，零点是个实数）",
+      "url": "https://github.com/ZEROPOINTIX/5-in-1-auto-checkin/commit/bcd56d3efc7e30f7ed1fa176b7d9a2eebc6850a8",
+      "usage": "皎皎角短信登录与签到原始实现。持久化修复提交 22c85ecee410e3acaace8d9a893df5887fb456be。",
+      "license": "AGPL-3.0-or-later（全文见 LICENSE）"
+    },
+    {
+      "name": "pa001024/dna-builder",
+      "url": "https://github.com/pa001024/dna-builder/tree/79bff0b509404d57995e82ac2964888d0cd73717",
+      "usage": "皎皎角 App 端登录、签到、人工验证与续期字段的交叉核对。",
+      "license": "MIT"
     }
   ]
 }

@@ -8,6 +8,7 @@
 import asyncio
 import hashlib
 import json
+import re
 from collections import defaultdict
 from datetime import datetime
 from urllib.parse import parse_qsl, urlsplit
@@ -51,7 +52,7 @@ def parse_official_url(source: str, hosts: set[str]) -> tuple[str, dict[str, str
         raise ValueError("请填写受支持的官方抽卡记录链接")
     query = url.query
     if "?" in url.fragment:
-        query += "&" + url.fragment.split("?", 1)[1]
+        query += "&" + url.fragment.split("?", 1)[1].lstrip("?")
     return url.hostname, dict(parse_qsl(query, keep_blank_values=True))
 
 
@@ -190,7 +191,7 @@ async def fetch_wuthering(
         raw = json.loads(source)
         query = {
             key: str(raw.get(key) or "")
-            for key in ("playerId", "recordId", "serverId", "languageCode")
+            for key in ("playerId", "recordId", "serverId", "languageCode", "cardPoolId")
         }
     else:
         _, raw = parse_official_url(
@@ -207,6 +208,7 @@ async def fetch_wuthering(
             "playerId": raw.get("player_id", ""),
             "recordId": raw.get("record_id", ""),
             "serverId": raw.get("svr_id", ""),
+            "cardPoolId": raw.get("resources_id", ""),
             "languageCode": raw.get("lang", "zh-Hans"),
         }
     if not query["playerId"] or not query["recordId"] or not query["serverId"]:
@@ -227,7 +229,8 @@ async def fetch_wuthering(
                 payload={
                     **query,
                     "languageCode": query["languageCode"] or "zh-Hans",
-                    "cardPoolId": str(pool),
+                    # 新版官方链接的 resources_id 是所有类型共用的查询参数。
+                    "cardPoolId": query["cardPoolId"] or str(pool),
                     "cardPoolType": str(pool),
                 },
             )
@@ -320,6 +323,12 @@ async def fetch_arknights(
         payload={"token": role_token},
         require_data=False,
     )
+    if not any(
+        cookie.value and cookie.name == "ak-user-center"
+        and cookie.domain.lstrip(".") in {"ak.hypergryph.com", "hypergryph.com"}
+        for cookie in client.cookies.jar
+    ):
+        raise ValueError("明日方舟角色登录未返回记录会话，请重新绑定森空岛账号")
     headers = {"X-Account-Token": token, "X-Role-Token": role_token}
     categories = await api_data(
         client,
@@ -391,8 +400,25 @@ async def fetch_endfield(
     if not server:
         raise ValueError("终末地国际服链接缺少 server 参数")
     params = {"token": token, "server_id": server, "lang": query.get("lang") or "zh-cn"}
-    groups = [("char", {"pool_type": pool}, name) for pool, name in END_POOLS.items()]
     records, warnings = [], []
+    try:
+        meta = await api_data(client, f"https://{host}/api/record/char/meta", params=params)
+        tabs = meta.get("tabs") if isinstance(meta, dict) else None
+        if not isinstance(tabs, list):
+            raise ValueError("角色卡池列表格式无效")
+        char_pools = {}
+        for tab in tabs[:25]:
+            pool = tab.get("poolType") if isinstance(tab, dict) else None
+            if isinstance(pool, str) and re.fullmatch(r"[A-Za-z0-9_\-]{1,100}", pool):
+                char_pools[pool] = END_POOLS.get(pool, pool)
+        if not char_pools:
+            raise ValueError("角色卡池列表为空")
+        if len(tabs) > 25:
+            warnings.append("终末地角色卡池数量超过读取上限")
+    except (httpx.HTTPError, ValueError):
+        char_pools = END_POOLS
+        warnings.append("终末地角色卡池列表读取未完成，已读取已知卡池")
+    groups = [("char", {"pool_type": pool}, name) for pool, name in char_pools.items()]
     try:
         weapons = await api_data(
             client, f"https://{host}/api/record/weapon/pool", params=params

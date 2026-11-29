@@ -40,6 +40,7 @@ import hashlib
 import json
 import math
 import random
+import re
 import string
 import time
 import uuid
@@ -61,9 +62,13 @@ logger = get_logger("米游社签到任务")
 
 # 签到 API（对齐参考项目域名）
 ROLES_URL = "https://api-takumi.mihoyo.com/binding/api/getUserGameRolesByCookie"
+# App 扫码只需 stoken、mid 和 stuid；请求契约参考 Starward PassportClient。
+APP_ROLES_URL = "https://api-takumi.miyoushe.com/binding/api/getUserGameRolesByStoken"
+_APP_ROLES_DS_SALT = "24cf11fb14a84f0683e7cadf7c788ba2"
 SIGN_URL = "https://api-takumi.mihoyo.com/event/luna/sign"
 ZZZ_SIGN_URL = "https://act-nap-api.mihoyo.com/event/luna/zzz/sign"
 ZZZ_INFO_URL = "https://act-nap-api.mihoyo.com/event/luna/zzz/info"
+ZZZ_HOME_URL = "https://act-nap-api.mihoyo.com/event/luna/zzz/home"
 HOME_URL = "https://api-takumi.mihoyo.com/event/luna/home"
 INFO_URL = "https://api-takumi.mihoyo.com/event/luna/info"
 
@@ -71,9 +76,40 @@ INFO_URL = "https://api-takumi.mihoyo.com/event/luna/info"
 PASSPORT_COOKIE_URL = (
     "https://api-takumi.mihoyo.com/auth/api/getCookieAccountInfoBySToken"
 )
+# api-takumi 域的派生接口已被上游判废，只留作最后兜底；现在优先走通行证换票，
+# 把 stoken_v2 + mid 换成 cookie_token_v2 / ltoken_v2。
+# 端点、盐值与请求头对照 AUTO-MAS 上游 PR #2247
+# （fix(community): 米游社 stoken_v2 换票签到并兼容云原神凭据）。
+PASSPORT_EXCHANGE_URL = (
+    "https://passport-api.mihoyo.com/account/ma-cn-session/app/exchange"
+)
+PASSPORT_COOKIE_V2_URL = (
+    "https://passport-api.mihoyo.com/account/auth/api/getCookieAccountInfoBySToken"
+)
+_PASSPORT_APP_ID = "bll8iq97cem8"
+SALT_PASSPORT_EXCHANGE = "JwYDpKvLj6MrMqqYU6jTKF17KNO2PXoS"  # 换票接口专用盐
+SALT_APP_LOGIN = "IZPgfb0dRPtBeLuFkdDznSZ6f4wWt6y2"  # passport 通用 DS 盐
+# 通行证 token 类型：1 stoken / 2 ltoken / 4 cookie_token
+TOKEN_TYPE_STOKEN = 1
+TOKEN_TYPE_LTOKEN = 2
+TOKEN_TYPE_COOKIE_TOKEN = 4
+# 同一进程复用同一个 lifecycle_id，模拟官方 App 的会话生命周期。
+_PASSPORT_LIFECYCLE_ID = str(uuid.uuid4())
+_MAX_ERROR_CODE_DIGITS = 10
+# 换票回写的成对字段：(主字段, 对应的 v2 别名)。写回时两代必须同进同退，
+# 只更新一代会让旧值留在 Cookie 里被当成可用的备选 token。
+_TOKEN_FIELD_PAIRS = (
+    ("cookie_token", "cookie_token_v2"),
+    ("ltoken", "ltoken_v2"),
+)
+# 换票返回的 token 只可能是 URL 安全的 base64，用它反推允许的字符集。
+_TOKEN_VALUE_PATTERN = re.compile(r"[A-Za-z0-9_\-.=+/]{1,4096}")
 
 # DS 签名 Salt（对齐 MihoyoBBSTools）
-SALT_WEB = "d9200c846b10886e8c874fc33c8f308b"  # web 端 salt，与 2.109.0 配套
+# 版本号与 DS 盐是配套的：改 MIYOUSHE_VERSION 必须同时核对 BBS_SALT（miyoushe_bbs.py）
+# 与 SALT_DATA，三者错配会让签名静默失效、接口只回「请求异常」。
+MIYOUSHE_VERSION = "2.117.0"  # MihoyoBBSTools c401f21 的版本与 DS 参数配套。
+SALT_WEB = "4751cb5557bfad5e249e58462c39fb0a"
 SALT_DATA = "t0qEgfub6cvueAPgR5m9aQWWVciEer7v"  # 有 body/query 的请求（x6）
 
 # 验证码重试配置
@@ -177,6 +213,7 @@ GAME_CONFIG = {
         "act_id": "e202406242138391",
         "sign_url": ZZZ_SIGN_URL,
         "info_url": ZZZ_INFO_URL,
+        "home_url": ZZZ_HOME_URL,
         "signgame": "zzz",
         "extra_headers": {
             "x-rpc-signgame": "zzz",
@@ -221,11 +258,11 @@ GAME_CONFIG = {
 BASE_HEADERS = {
     "Accept": "application/json, text/plain, */*",
     "Origin": "https://webstatic.mihoyo.com",
-    "x-rpc-app_version": "2.109.0",
+    "x-rpc-app_version": MIYOUSHE_VERSION,
     "User-Agent": "Mozilla/5.0 (Linux; Android 12; Unspecified Device) "
     "AppleWebKit/537.36 (KHTML, like Gecko) "
     "Version/4.0 Chrome/103.0.5060.129 Mobile Safari/537.36 "
-    "miHoYoBBS/2.109.0",
+    f"miHoYoBBS/{MIYOUSHE_VERSION}",
     "x-rpc-client_type": "5",
     "Referer": "https://act.mihoyo.com/",
     "Accept-Encoding": "gzip, deflate",
@@ -352,7 +389,7 @@ def merge_miyoushe_cookie_update(cookie: str, updated_cookie: str) -> str:
     return _build_cookie_str(merged)
 
 
-def _generate_ds(body: str = "", query: str = "") -> str:
+def _generate_ds(body: str = "", query: str = "", *, app: bool = False) -> str:
     """生成 DS (Dynamic Secret) 签名
 
     对齐 MihoyoBBSTools：网页端游戏签到统一使用不带参数的 DS，
@@ -376,7 +413,7 @@ def _generate_ds(body: str = "", query: str = "") -> str:
         salt = SALT_DATA
         raw = f"salt={salt}&t={t}&r={r}&b={body}&q={query}"
     else:
-        salt = SALT_WEB
+        salt = _APP_ROLES_DS_SALT if app else SALT_WEB
         raw = f"salt={salt}&t={t}&r={r}"
 
     md5_hash = hashlib.md5(raw.encode()).hexdigest()
@@ -430,6 +467,12 @@ def _ensure_uid_aliases(cookies: Dict[str, str], uid: str) -> None:
     米游社 API 可能检查 ltuid、account_id 等特定字段名，
     统一注入所有别名以最大程度兼容。
     """
+    existing = _get_stuid(cookies)
+    if existing and uid and existing != uid:
+        # 换票返回的 UID 与凭据内已有 UID 不一致时不能混写：混号 Cookie 会被
+        # 后续签到当成另一个账号，还会随凭据回写持久化下去。
+        logger.warning("换票返回的 UID 与凭据内 UID 不一致，保留凭据原值")
+        return
     for key in ("stuid", "ltuid", "account_id", "login_uid"):
         if key not in cookies or not cookies[key]:
             cookies[key] = uid
@@ -440,6 +483,7 @@ def _ensure_auth_aliases(cookies: Dict[str, str]) -> None:
     aliases = {
         "cookie_token_v2": "cookie_token",
         "stoken_v2": "stoken",
+        "ltoken_v2": "ltoken",
         "mid_v2": "mid",
         "ltmid_v2": "mid",
         "account_mid_v2": "mid",
@@ -490,63 +534,394 @@ def validate_miyoushe_cookie(cookie: str) -> None:
 # ==================== Token 派生 ====================
 
 
+def _passport_exchange_ds(body: str) -> str:
+    """生成换票接口 DS；b 必须是实际发送的 JSON 字节，服务端会原样重算。"""
+
+    timestamp = str(int(time.time()))
+    nonce = "".join(random.choices(string.ascii_lowercase + string.digits, k=6))
+    digest = hashlib.md5(
+        f"salt={SALT_PASSPORT_EXCHANGE}&t={timestamp}&r={nonce}&b={body}&q=".encode()
+    ).hexdigest()
+    return f"{timestamp},{nonce},{digest}"
+
+
+def _passport_ds() -> str:
+    """生成 passport 通用 DS（无体无查询）。"""
+
+    timestamp = str(int(time.time()))
+    nonce = "".join(random.choices(string.ascii_letters, k=6))
+    digest = hashlib.md5(
+        f"salt={SALT_APP_LOGIN}&t={timestamp}&r={nonce}".encode()
+    ).hexdigest()
+    return f"{timestamp},{nonce},{digest}"
+
+
+def _passport_exchange_headers(device_id: str, ds: str) -> Dict[str, str]:
+    """通行证换票请求头，与米游社 App 的换票请求保持一致。"""
+
+    return {
+        "Accept": "application/json, text/plain, */*",
+        "Content-Type": "application/json",
+        "DS": ds,
+        "User-Agent": "Mozilla/5.0 (Linux; Android 12; Unspecified Device) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 "
+        "Chrome/103.0.5060.129 Mobile Safari/537.36 miHoYoBBS/2.106.2",
+        "x-rpc-app_id": _PASSPORT_APP_ID,
+        "x-rpc-app_version": "2.106.2",
+        "x-rpc-client_type": "2",
+        "x-rpc-game_biz": "bbs_cn",
+        "x-rpc-sdk_version": "2.44.0",
+        "x-rpc-account_version": "2.44.0",
+        "x-rpc-device_id": device_id,
+        "x-rpc-lifecycle_id": _PASSPORT_LIFECYCLE_ID,
+    }
+
+
+class _TokenExchangeError(ValueError):
+    """换票链路错误：只保留阶段、错误类别和数值错误码，不带上游正文。"""
+
+    def __init__(
+        self, stage: str, category: str, retcode: object | None = None
+    ) -> None:
+        self.stage = stage
+        self.category = category
+        self.retcode = _normalize_error_code(retcode)
+        message = f"{stage} 失败: {category}"
+        if self.retcode:
+            message += f"（错误码 {self.retcode}）"
+        super().__init__(message)
+
+
+def _normalize_error_code(value: object) -> str:
+    """只保留合法整数或约定长度内的十进制数字串，其余错误码一律省略。
+
+    上游 message/retcode 都可能被中间设备改写成任意文本，把原值拼进用户
+    可见文案等于把第三方内容回显给客户端，因此非数字一律丢弃。
+    """
+
+    if isinstance(value, bool):
+        return ""
+    if isinstance(value, int):
+        text = str(value)
+    elif isinstance(value, str):
+        text = value.strip()
+    else:
+        return ""
+
+    sign = text[:1] if text[:1] in ("+", "-") else ""
+    digits = text[len(sign) :]
+    if (
+        not digits
+        or len(digits) > _MAX_ERROR_CODE_DIGITS
+        or not digits.isascii()
+        or not digits.isdigit()
+    ):
+        return ""
+    return text
+
+
+def _as_token_exchange_error(stage: str, error: Exception) -> _TokenExchangeError:
+    """把换票链路的任意异常收成固定原因，避免上游正文进入日志或签到结果。"""
+
+    if isinstance(error, _TokenExchangeError):
+        # 内层 stage（如「ltoken 换票」）比调用方的粗粒度阶段更精确：两段都留下。
+        # 只用外层会查不到源头，只用内层会丢掉调用方上下文。
+        combined = stage if error.stage == stage else f"{stage}（{error.stage}）"
+        return _TokenExchangeError(combined, error.category, error.retcode or None)
+    if isinstance(error, _RiskControlError):
+        return _TokenExchangeError(stage, "上游返回空响应或非 JSON 响应")
+    if isinstance(error, httpx.HTTPStatusError):
+        # HTTP 状态码是数字，可以回显；响应正文一律不碰。
+        return _TokenExchangeError(
+            stage, f"上游返回 HTTP {error.response.status_code}"
+        )
+    if isinstance(error, (httpx.TimeoutException, TimeoutError)):
+        return _TokenExchangeError(stage, "请求超时")
+    if isinstance(error, (httpx.HTTPError, ConnectionError, OSError)):
+        return _TokenExchangeError(stage, "网络请求异常")
+    if isinstance(error, ValueError):
+        # 换票链路里的 ValueError 只来自响应解析（空响应/非 JSON/结构无效）。
+        return _TokenExchangeError(stage, "上游返回空响应或非 JSON 响应")
+    return _TokenExchangeError(stage, "换票链路异常")
+
+
+# 换票链路能预期的失败只有网络、解析与业务码三类。收窄到这个范围，
+# 让 AttributeError/AssertionError 这类真 bug 冒到顶层被当成内部异常记下来，
+# 而不是被静默记成一条「上游业务错误」，把排障线索抹掉。
+_TOKEN_EXCHANGE_ERRORS = (
+    _TokenExchangeError,
+    _RiskControlError,
+    httpx.HTTPError,
+    OSError,
+    TimeoutError,
+    ValueError,
+)
+
+
+def _clean_token_value(value: object, stage: str, field: str) -> str:
+    """校验换票拿到的 token 字符集，避免 `;` 之类的分隔符污染 Cookie 串。
+
+    Cookie 是 `k=v; k=v` 拼接出来的，token 里带分号就能在回写后注入一个额外的
+    键值对，让后续请求读到伪造的 UID。上游 token 只可能是 URL 安全的 base64，
+    这里按该字符集校验，不合格按换票失败处理。
+    """
+
+    token = str(value or "").strip()
+    if not token:
+        raise _TokenExchangeError(stage, f"返回数据无 {field}")
+    if not _TOKEN_VALUE_PATTERN.fullmatch(token):
+        raise _TokenExchangeError(stage, "返回数据格式无效")
+    return token
+
+
+def _token_from_response(
+    rsp: dict[str, object], stage: str, field: str
+) -> tuple[str, str]:
+    """从派生响应里取出指定 token 和 uid，字段缺失按失败处理。"""
+
+    # 成功判定与签到主流程共用 _coerce_retcode：上游把 retcode 写成 0.0 这类
+    # 浮点形态时，只认字符串 "0" 的旧写法会误判成业务失败并丢掉错误码。
+    if _coerce_retcode(rsp.get("retcode")) != 0:
+        raise _TokenExchangeError(
+            stage, "上游业务错误", _normalize_error_code(rsp.get("retcode")) or None
+        )
+    data = rsp.get("data")
+    if not isinstance(data, dict):
+        # data 为 null 是上游表示"该凭据不可派生"的常见形态，按派生失败处理，
+        # 而不是让 .get 在 None 上抛 AttributeError 把原因变成程序异常。
+        raise _TokenExchangeError(stage, "返回数据格式无效")
+    token = _clean_token_value(data.get(field), stage, field)
+    uid = str(data.get("uid") or "").strip()
+    return token, uid
+
+
+async def _exchange_passport_token(
+    stoken: str,
+    mid: str,
+    token_type: int,
+    device_id: str,
+    proxy: str | None = None,
+) -> str:
+    """用 stoken_v2 + mid 在通行证换票接口换一个指定类型的 token。"""
+
+    body = json.dumps(
+        {
+            "dst_token_type": token_type,
+            "src_token": {"token": stoken, "token_type": TOKEN_TYPE_STOKEN},
+            "mid": mid,
+        },
+        separators=(",", ":"),
+        ensure_ascii=False,
+    )
+    headers = _passport_exchange_headers(device_id, _passport_exchange_ds(body))
+    resolved_proxy = proxy if proxy is not None else network.proxy
+    try:
+        async with network.client(proxy=resolved_proxy, trust_env=False) as client:
+            response = await client.post(
+                PASSPORT_EXCHANGE_URL,
+                headers=headers,
+                content=body.encode("utf-8"),
+                timeout=30.0,
+            )
+            rsp = _safe_json_parse(response)
+    except _TOKEN_EXCHANGE_ERRORS as error:
+        raise _as_token_exchange_error("通行证换票", error) from None
+
+    if _coerce_retcode(rsp.get("retcode")) != 0:
+        code = _normalize_error_code(rsp.get("retcode"))
+        raise _TokenExchangeError("通行证换票", "上游业务错误", code or None)
+    data = rsp.get("data")
+    if not isinstance(data, dict):
+        # 与派生接口同一套语义：data 为 null 表示该凭据不可换票。
+        raise _TokenExchangeError("通行证换票", "返回数据格式无效")
+    token = data.get("token")
+    value = token.get("token") if isinstance(token, dict) else None
+    return _clean_token_value(value, "通行证换票", "token")
+
+
+async def _derive_cookie_token_by_passport(
+    stoken: str, mid: str, stuid: str, device_id: str, proxy: str | None
+) -> tuple[str, str]:
+    """passport 域的派生接口（api-takumi 判废后同构域名）。"""
+
+    stage = "passport 派生 cookie_token"
+    headers = {
+        "Accept": "application/json, text/plain, */*",
+        "DS": _passport_ds(),
+        "x-rpc-app_id": _PASSPORT_APP_ID,
+        "x-rpc-client_type": "1",
+        "x-rpc-device_id": device_id,
+        "x-rpc-game_biz": "bbs_cn",
+        "x-rpc-app_version": "2.63.1",
+        "User-Agent": "Hyperion/275 CFNetwork/1402.0.8 Darwin/22.2.0",
+    }
+    resolved_proxy = proxy if proxy is not None else network.proxy
+    try:
+        async with network.client(proxy=resolved_proxy, trust_env=False) as client:
+            response = await client.get(
+                PASSPORT_COOKIE_V2_URL,
+                headers=headers,
+                cookies={"stoken": stoken, "mid": mid, "stuid": stuid},
+                timeout=30.0,
+            )
+            rsp = _safe_json_parse(response)
+    except _TOKEN_EXCHANGE_ERRORS as error:
+        raise _as_token_exchange_error(stage, error) from None
+    return _token_from_response(rsp, stage, "cookie_token")
+
+
+async def _derive_cookie_token_by_takumi(
+    stoken: str, mid: str, stuid: str, device_id: str, proxy: str | None
+) -> tuple[str, str]:
+    """旧的 api-takumi 派生接口，仅作最后兜底。"""
+
+    stage = "旧版派生 cookie_token"
+    headers = BASE_HEADERS.copy()
+    headers["x-rpc-device_id"] = device_id
+    resolved_proxy = proxy if proxy is not None else network.proxy
+    try:
+        async with network.client(proxy=resolved_proxy, trust_env=False) as client:
+            response = await client.get(
+                PASSPORT_COOKIE_URL,
+                headers=headers,
+                cookies={"stoken": stoken, "mid": mid, "stuid": stuid},
+                timeout=30.0,
+            )
+            rsp = _safe_json_parse(response)
+    except _TOKEN_EXCHANGE_ERRORS as error:
+        raise _as_token_exchange_error(stage, error) from None
+    return _token_from_response(rsp, stage, "cookie_token")
+
+
+def _remember_v2_token(tokens: dict[str, str], field: str, value: str) -> None:
+    """写入 token，并在值带 v2_ 前缀时同时补上 v2 字段。"""
+
+    tokens[field] = value
+    if value.startswith("v2_"):
+        tokens[f"{field}_v2"] = value
+
+
+async def derive_miyoushe_tokens(
+    stoken: str,
+    mid: str,
+    stuid: str,
+    proxy: str | None = None,
+) -> dict[str, str]:
+    """用 stoken_v2 + mid 换取签到可用的凭据。
+
+    优先走通行证 V2 换票：dst_token_type=4 换 cookie_token_v2，顺带用 2 换
+    ltoken_v2。换票失败时依次回退到 passport 域和旧 takumi 域的派生接口。
+    返回的字典只含非空字段：cookie_token / cookie_token_v2 / ltoken /
+    ltoken_v2 / uid，调用方按需写回 Cookie。
+    """
+
+    device_id = _generate_device_id(stoken + mid)
+    tokens: dict[str, str] = {}
+    failures: list[str] = []
+
+    # 1) 通行证换票：旧派生通道被判废后的正路。
+    try:
+        value = await _exchange_passport_token(
+            stoken, mid, TOKEN_TYPE_COOKIE_TOKEN, device_id, proxy
+        )
+        _remember_v2_token(tokens, "cookie_token", value)
+    except _TOKEN_EXCHANGE_ERRORS as error:
+        failures.append(str(_as_token_exchange_error("通行证换票", error)))
+
+    if tokens.get("cookie_token"):
+        # ltoken 一起换；失败不影响签到，只用于 -100 时的兜底替换。
+        try:
+            value = await _exchange_passport_token(
+                stoken, mid, TOKEN_TYPE_LTOKEN, device_id, proxy
+            )
+            _remember_v2_token(tokens, "ltoken", value)
+        except _TOKEN_EXCHANGE_ERRORS as error:
+            logger.info(
+                "通行证换票 ltoken 失败，签到继续: "
+                f"{_as_token_exchange_error('ltoken 换票', error)}"
+            )
+
+    # 2) passport 域派生
+    if not tokens.get("cookie_token"):
+        try:
+            value, uid = await _derive_cookie_token_by_passport(
+                stoken, mid, stuid, device_id, proxy
+            )
+            _remember_v2_token(tokens, "cookie_token", value)
+            if uid:
+                tokens["uid"] = uid
+        except _TOKEN_EXCHANGE_ERRORS as error:
+            failures.append(
+                str(_as_token_exchange_error("passport 派生 cookie_token", error))
+            )
+
+    # 3) 旧 takumi 域派生（兜底）
+    if not tokens.get("cookie_token"):
+        try:
+            value, uid = await _derive_cookie_token_by_takumi(
+                stoken, mid, stuid, device_id, proxy
+            )
+            _remember_v2_token(tokens, "cookie_token", value)
+            if uid:
+                tokens["uid"] = uid
+        except _TOKEN_EXCHANGE_ERRORS as error:
+            failures.append(
+                str(_as_token_exchange_error("旧版派生 cookie_token", error))
+            )
+
+    if not tokens.get("cookie_token"):
+        for failure in failures:
+            logger.debug(f"换票回退链路失败: {failure}")
+        # 用户可见文案只留第一条（换票主链路）的原因：三条 stage 全拼进去
+        # 会把内部接口名铺满提示，真正该看的主因反而被埋掉。
+        detail = failures[0] if failures else "上游未返回 cookie_token"
+        raise ValueError(f"派生 cookie_token 失败: {detail}")
+
+    logger.debug("成功用 stoken 换取签到凭据")
+    return tokens
+
+
 async def derive_miyoushe_cookie_token(
     stoken: str,
     mid: str,
     stuid: str,
     proxy: str | None = None,
 ) -> tuple[str, str]:
-    """从 stoken_v2 + mid 派生 cookie_token
+    """兼容旧调用方：只返回 (cookie_token, uid)。"""
 
-    调用 Passport API getCookieAccountInfoBySToken 获取 cookie_token。
+    tokens = await derive_miyoushe_tokens(stoken, mid, stuid, proxy=proxy)
+    return tokens["cookie_token"], tokens.get("uid", "")
 
-    Args:
-        stoken: stoken 值（v2 格式，v2_ 前缀）
-        mid: v2 stoken 的配套 mid 字段
-        stuid: 米游社 UID
-        proxy: 代理地址
 
-    Returns:
-        (cookie_token, uid) 元组
+def apply_miyoushe_token_updates(
+    cookies: Dict[str, str], tokens: dict[str, str]
+) -> None:
+    """把换票得到的字段写回 Cookie，只认已知字段，避免把 uid 混进 Cookie。
 
-    Raises:
-        Exception: 派生失败时抛出
+    云原神与签到两条链路共用这一份字段清单：上游新增字段时只改这里，
+    避免两处写回逻辑各自漂移。
+
+    成对字段必须同进同退：换票只回一代 token 时，对侧残留的旧值会被 -100
+    续签当成「另一代可用 token」再发一轮，白白消耗风控额度。因此换到的新值
+    带 v2_ 前缀就把 v2 字段一并写成同一个值（服务端两代都认），只是旧格式时
+    则删掉对侧，不能把旧格式值塞进 v2 槽位伪造第二代。
+
+    整对都没刷新（tokens 里没有该主字段）时保留原值：那可能是另一条链路换到的
+    仍然有效的另一代凭据，删掉只会让 -100 续签少一个可用备选。
     """
-    headers = BASE_HEADERS.copy()
-    headers["x-rpc-device_id"] = _generate_device_id(stoken + mid)
 
-    # stoken_v2 需要搭配 mid 和 stuid
-    stoken_cookies = {
-        "stoken": stoken,
-        "mid": mid,
-        "stuid": stuid,
-    }
-
-    resolved_proxy = proxy if proxy is not None else network.proxy
-    async with network.client(proxy=resolved_proxy, trust_env=False) as client:
-        response = await client.get(
-            PASSPORT_COOKIE_URL,
-            headers=headers,
-            cookies=stoken_cookies,
-            timeout=30.0,
+    for key, alias in _TOKEN_FIELD_PAIRS:
+        value = tokens.get(key)
+        if not value:
+            continue
+        cookies[key] = value
+        refreshed_alias = tokens.get(alias) or (
+            value if value.startswith("v2_") else ""
         )
-        rsp = _safe_json_parse(response)
-
-    if _coerce_retcode(rsp.get("retcode")) != 0:
-        raise ValueError(f"派生 cookie_token 失败: {rsp.get('message')}")
-
-    data = rsp.get("data")
-    if not isinstance(data, dict):
-        # data 为 null 是上游表示"该凭据不可派生"的常见形态，按派生失败处理，
-        # 而不是让 .get 在 None 上抛 AttributeError 把原因变成程序异常。
-        raise ValueError("派生 cookie_token 失败: 返回数据格式无效")
-    cookie_token = str(data.get("cookie_token") or "").strip()
-    uid = str(data.get("uid") or "").strip()
-    if not cookie_token:
-        raise ValueError("派生 cookie_token 失败: 返回数据无 cookie_token")
-
-    logger.debug(f"成功从 stoken 派生 cookie_token, uid={uid}")
-    return cookie_token, uid
+        if refreshed_alias:
+            cookies[alias] = refreshed_alias
+        else:
+            cookies.pop(alias, None)
 
 
 # ==================== 签到主流程 ====================
@@ -609,30 +984,30 @@ async def miyoushe_sign_in(
 
     # ---- 认证策略选择 ----
     effective_cookies = cookies.copy()
+    exchange_updated = False
 
     if cookies.get("cookie_token") or cookies.get("cookie_token_v2"):
-        # 策略 1/2: QR/Passport 可能只返回 cookie_token_v2。
-        # 保留 v2 字段，同时补充旧字段供签到接口和旧配置兼容。
-        if not cookies.get("cookie_token") and cookies.get("cookie_token_v2"):
-            effective_cookies["cookie_token"] = cookies["cookie_token_v2"]
+        # 策略 1/2: QR/Passport 可能只返回 cookie_token_v2。旧字段已经在
+        # prepare_miyoushe_session 的别名补齐里填好，这里只需要走认证分支；
+        # 不要再补一次，否则等于用同一个值覆盖自己，掩盖真实来源。
         logger.debug("使用 cookie_token/cookie_token_v2 + UID 认证")
     elif cookies.get("stoken") and cookies.get("mid"):
-        # 策略 3: stoken_v2 + mid，派生 cookie_token
-        logger.info("缺少 cookie_token，尝试从 stoken 派生")
+        # 策略 3: stoken_v2 + mid，换票拿 cookie_token / cookie_token_v2
+        logger.info("缺少 cookie_token，尝试用 stoken 换票")
         try:
-            derived_token, derived_uid = await derive_miyoushe_cookie_token(
+            tokens = await derive_miyoushe_tokens(
                 cookies["stoken"],
                 cookies["mid"],
                 stuid,
                 proxy,
             )
-            effective_cookies["cookie_token"] = derived_token
-            if derived_uid:
-                _ensure_uid_aliases(effective_cookies, derived_uid)
-            updated_cookie = _build_cookie_str(effective_cookies)
+            apply_miyoushe_token_updates(effective_cookies, tokens)
+            if tokens.get("uid"):
+                _ensure_uid_aliases(effective_cookies, tokens["uid"])
+            exchange_updated = True
         except Exception as e:
             reason = _log_miyoushe_exception(
-                "从 stoken 派生 cookie_token 失败",
+                "从 stoken 换取 cookie_token 失败",
                 e,
             )
             return [
@@ -676,6 +1051,10 @@ async def miyoushe_sign_in(
     # 补全 UID 别名
     _ensure_uid_aliases(effective_cookies, stuid)
     effective_cookie = _build_cookie_str(effective_cookies)
+    # 换票得到的凭据在这里才拍快照：上面的别名补齐可能刚补上 stuid/account_id，
+    # 提前拍会存下一份缺 UID 的 Cookie，下次签到又被判缺 UID。
+    if exchange_updated:
+        updated_cookie = effective_cookie
 
     # 获取游戏角色列表
     try:
@@ -804,9 +1183,12 @@ async def miyoushe_sign_in(
                 str(sign_result.get("status") or "").strip()
                 in COMMUNITY_SIGN_SUCCESS_STATUSES
             ):
+                # 签到内部换过票就用新凭据查奖励：旧的 cookie_token 刚被判过期，
+                # 拿它查只会再吃一次 -100，奖励静默丢掉。
+                reward_cookie = refreshed_cookie or effective_cookie
                 try:
                     sign_info = await _fetch_miyoushe_sign_info(
-                        effective_cookie,
+                        reward_cookie,
                         game_cfg,
                         region,
                         game_uid,
@@ -818,7 +1200,7 @@ async def miyoushe_sign_in(
                     )
                     if sign_day:
                         reward = await _fetch_miyoushe_sign_reward(
-                            effective_cookie,
+                            reward_cookie,
                             game_cfg,
                             sign_day,
                             proxy=proxy,
@@ -871,6 +1253,45 @@ async def miyoushe_sign_in(
     return results
 
 
+async def fetch_miyoushe_role_response(
+    client: httpx.AsyncClient,
+    cookies: dict[str, str],
+    *,
+    device_id: str,
+    timeout: float,
+) -> httpx.Response:
+    """按已保存的登录凭据选择角色接口，扫码会话无需再派生 Cookie Token。"""
+    headers = {**BASE_HEADERS, "x-rpc-device_id": device_id}
+    uid = _get_stuid(cookies)
+    legacy_stoken = cookies.get("stoken", "")
+    stoken = cookies.get("stoken_v2") or (
+        legacy_stoken if legacy_stoken.startswith("v2_") else ""
+    )
+    mid = cookies.get("mid", "")
+    if uid and stoken and mid:
+        headers.pop("Origin", None)
+        headers.pop("X-Requested-With", None)
+        headers.update(
+            {
+                "x-rpc-client_type": "2",
+                "x-rpc-app_id": "ddxf5qt290cg",
+                "Referer": "https://app.mihoyo.com/",
+                "DS": _generate_ds(app=True),
+            }
+        )
+        return await client.get(
+            APP_ROLES_URL,
+            headers=headers,
+            cookies={"stuid": uid, "stoken": stoken, "mid": mid},
+            timeout=timeout,
+        )
+
+    headers["DS"] = _generate_ds()
+    return await client.get(
+        ROLES_URL, headers=headers, cookies=cookies, timeout=timeout
+    )
+
+
 async def _get_game_roles(
     cookie: str,
     *,
@@ -883,22 +1304,20 @@ async def _get_game_roles(
     - 扁平结构: data.list 直接是角色数组
     - 嵌套结构: data.list[].list[] 是角色数组（按游戏分组）
     """
-    headers = BASE_HEADERS.copy()
-    headers["DS"] = _generate_ds()
-    headers["x-rpc-device_id"] = device_id or _generate_device_id(cookie)
-
+    session = prepare_miyoushe_session(cookie)
     resolved_proxy = proxy if proxy is not None else network.proxy
     async with network.client(proxy=resolved_proxy, trust_env=False) as client:
-        response = await client.get(
-            ROLES_URL,
-            headers=headers,
-            cookies=_parse_cookie(cookie),
+        response = await fetch_miyoushe_role_response(
+            client,
+            session.cookies,
+            device_id=device_id or session.device_id,
             timeout=30.0,
         )
         rsp = _safe_json_parse(response)
 
-    if _coerce_retcode(rsp.get("retcode")) != 0:
-        raise ValueError(f"获取角色列表失败（retcode={rsp.get('retcode')}）: {rsp.get('message')}")
+    code = _coerce_retcode(rsp.get("retcode"))
+    if code != 0:
+        raise ValueError(f"米游社角色列表返回业务失败（业务码 {code}）")
 
     # data 可能为 null（无绑定角色），list 里也可能混入非对象元素；逐层收窄再取字段。
     data = rsp.get("data")
@@ -998,9 +1417,7 @@ async def _fetch_miyoushe_sign_reward(
     headers["x-rpc-device_id"] = device_id or _generate_device_id(cookie)
     headers.update(game_cfg.get("extra_headers", {}))
 
-    info_url = str(game_cfg.get("info_url", INFO_URL))
-    base_url = info_url.rsplit("/", 1)[0] if info_url.endswith("/info") else None
-    url = f"{base_url or HOME_URL}/home?{query}"
+    url = f"{game_cfg.get('home_url', HOME_URL)}?{query}"
 
     try:
         resolved_proxy = proxy if proxy is not None else network.proxy
@@ -1077,6 +1494,13 @@ async def _do_sign(
         separators=(",", ":"),
     )
     sign_url = game_cfg["sign_url"]
+    # 换票与替代 token 各只做一次：换回来的新 token 仍被判 -100 时凭据本身
+    # 已经不可救，继续在两代 token 之间来回替换只会多打上游请求、抬高风控概率。
+    # v2 与 ltoken 用各自的标志：两者是不同代际的凭据，v2 试过失败不代表
+    # ltoken 也过期，共用一个标志会让最后一枚可用凭据永远试不到。
+    exchanged = False
+    v2_substituted = False
+    ltoken_substituted = False
 
     for attempt in range(CAPTCHA_MAX_RETRIES + 1):
         headers = BASE_HEADERS.copy()
@@ -1170,46 +1594,74 @@ async def _do_sign(
         # ---- -100: cookie_token 过期，尝试多种方式恢复 ----
         if retcode == -100:
             parsed = _parse_cookie(cookie)
-            has_stoken = "stoken" in parsed
-            has_v2 = "cookie_token_v2" in parsed
+            # 新版凭据只有 stoken_v2 / mid_v2，先把兼容别名补齐再判断，
+            # 否则会误判成「没有 stoken」，整条签到直接失败。
+            _ensure_auth_aliases(parsed)
+            has_stoken = bool(parsed.get("stoken"))
+            has_mid = bool(parsed.get("mid"))
 
             refreshed = False
 
-            # 方式 1: 用 stoken 派生新 cookie_token
-            if has_stoken and "mid" in parsed and attempt < CAPTCHA_MAX_RETRIES:
+            # 方式 1: 用 stoken 换票刷新 cookie_token（含 cookie_token_v2）
+            if (
+                has_stoken
+                and has_mid
+                and not exchanged
+                and attempt < CAPTCHA_MAX_RETRIES
+            ):
                 stuid = _get_stuid(parsed)
                 logger.warning(
                     f"{account} {game_cfg['name']} cookie_token 过期，"
-                    f"尝试用 stoken 刷新"
+                    f"尝试用 stoken 换票刷新"
                 )
                 try:
-                    new_token, new_uid = await derive_miyoushe_cookie_token(
+                    tokens = await derive_miyoushe_tokens(
                         parsed["stoken"],
                         parsed["mid"],
                         stuid,
                         proxy=proxy,
                     )
-                    parsed["cookie_token"] = new_token
-                    if new_uid:
-                        _ensure_uid_aliases(parsed, new_uid)
+                    apply_miyoushe_token_updates(parsed, tokens)
+                    if tokens.get("uid"):
+                        _ensure_uid_aliases(parsed, tokens["uid"])
                     cookie = _build_cookie_str(parsed)
                     refreshed = True
+                    exchanged = True
                 except Exception as e:
-                    _log_miyoushe_exception("stoken 刷新失败", e)
+                    _log_miyoushe_exception("stoken 换票失败", e)
 
             # 方式 2: 用 cookie_token_v2 替换 cookie_token
-            if not refreshed and has_v2 and attempt < CAPTCHA_MAX_RETRIES:
+            # 只有两代 token 取值不同才值得替换：凭据只带 cookie_token_v2 时，
+            # 别名补齐已经把 cookie_token 填成同一个值，再「替换」等于原样重发，
+            # 会白白多打几轮签到请求并消耗风控额度。
+            v2_token = str(parsed.get("cookie_token_v2") or "")
+            if (
+                not refreshed
+                and not v2_substituted
+                and v2_token
+                and v2_token != parsed.get("cookie_token")
+                and attempt < CAPTCHA_MAX_RETRIES
+            ):
                 logger.info(f"{account} {game_cfg['name']} 尝试用 cookie_token_v2 替代")
-                parsed["cookie_token"] = parsed["cookie_token_v2"]
+                parsed["cookie_token"] = v2_token
                 cookie = _build_cookie_str(parsed)
                 refreshed = True
+                v2_substituted = True
 
-            # 方式 3: 用 ltoken 替换 cookie_token
-            if not refreshed and "ltoken" in parsed and attempt < CAPTCHA_MAX_RETRIES:
+            # 方式 3: 用 ltoken 替换 cookie_token（同样要求取值不同）
+            ltoken = str(parsed.get("ltoken") or "")
+            if (
+                not refreshed
+                and not ltoken_substituted
+                and ltoken
+                and ltoken != parsed.get("cookie_token")
+                and attempt < CAPTCHA_MAX_RETRIES
+            ):
                 logger.info(f"{account} {game_cfg['name']} 尝试用 ltoken 替代")
-                parsed["cookie_token"] = parsed["ltoken"]
+                parsed["cookie_token"] = ltoken
                 cookie = _build_cookie_str(parsed)
                 refreshed = True
+                ltoken_substituted = True
 
             if refreshed:
                 cookies = parsed.copy()

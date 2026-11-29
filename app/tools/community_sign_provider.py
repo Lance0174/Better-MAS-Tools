@@ -340,6 +340,34 @@ async def _run_taygedo_provider(
     )
 
 
+async def _run_jiaojiaojiao_provider(
+    token: str,
+    _account_name: str,
+    _account_uid: str,
+    on_credential_update: CredentialUpdateCallback | None = None,
+) -> _CommunityProviderRun:
+    from .jiaojiaojiao import TOKEN_FIELD, JiaojiaojiaoClient, parse_credential
+
+    original = parse_credential(token)
+
+    async def persist(value: str) -> None:
+        if on_credential_update is not None:
+            try:
+                await on_credential_update(TOKEN_FIELD, value)
+            except Exception as error:
+                logger.warning(f"皎皎角凭据保存失败，签到结束后重试: {type(error).__name__}")
+
+    async with network.client(proxy=network.proxy, timeout=10, log_business_message=False) as client:
+        results, current = await JiaojiaojiaoClient(client, original.device, original.channel).sign(
+            original, on_refresh=persist
+        )
+    return _CommunityProviderRun(
+        results=results,
+        platforms=("皎皎角",),
+        credential_updates={TOKEN_FIELD: current.serialize()} if current != original else {},
+    )
+
+
 def get_community_sign_providers() -> tuple[_CommunitySignProvider, ...]:
     """返回按通知顺序排列的签到适配器注册表。"""
 
@@ -390,6 +418,13 @@ _COMMUNITY_SIGN_PROVIDERS = (
         runner=_run_taygedo_provider,
         resolve_platforms=_resolve_taygedo_platforms,
         error_game=_taygedo_error_game,
+    ),
+    _CommunitySignProvider(
+        token_field="JiaojiaojiaoToken",
+        log_name="皎皎角",
+        runner=_run_jiaojiaojiao_provider,
+        resolve_platforms=_fixed_platforms("皎皎角"),
+        error_game=_default_error_game,
     ),
 )
 COMMUNITY_TOKEN_FIELDS = tuple(

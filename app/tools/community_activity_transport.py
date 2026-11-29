@@ -238,7 +238,7 @@ def _miyoushe_widget_headers(
     return _headers(
         target,
         ("Accept", "*/*"),
-        ("Accept-Encoding", "gzip, deflate, br"),
+        ("Accept-Encoding", "gzip, deflate"),
         ("Accept-Language", "zh-CN,zh-Hans;q=0.9"),
         ("Referer", "https://app.mihoyo.com"),
         ("x-rpc-client_type", client_type),

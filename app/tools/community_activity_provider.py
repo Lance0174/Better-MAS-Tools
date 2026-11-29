@@ -621,8 +621,8 @@ class CommunityActivityProvider:
         account_name: str,
     ) -> CommunityActivityRoleDiscovery:
         from .miyoushe import (
-            BASE_HEADERS,
             ROLES_URL,
+            fetch_miyoushe_role_response,
         )
 
         target = CommunityActivityTarget(
@@ -649,19 +649,10 @@ class CommunityActivityProvider:
                     require_activity=False,
                 )
                 await self._wait_miyoushe_request()
-                headers = BASE_HEADERS.copy()
-                headers.update(self._miyoushe_request_headers(
-                    request,
+                response = await fetch_miyoushe_role_response(
+                    client,
+                    cookies,
                     device_id=device_id,
-                    device_fp="",
-                ))
-                response = await client.get(
-                    ROLES_URL,
-                    headers=headers,
-                    cookies=_miyoushe_request_cookies(
-                        cookies,
-                        require_v2_stoken=True,
-                    ),
                     timeout=_ACTIVITY_REQUEST_TIMEOUT,
                 )
         except httpx.TimeoutException as exc:
@@ -678,6 +669,11 @@ class CommunityActivityProvider:
             platform="米游社",
             game="角色列表",
         )
+        code = _response_code(payload)
+        if code is None:
+            raise CommunityActivityTransportError("米游社角色列表缺少业务状态", status="failed")
+        if code in {-100, 10000, 10001}:
+            raise CommunityActivityTransportError("米游社登录状态已失效，请重新登录后获取角色", status="limited")
         _raise_business_error(payload, platform="米游社", game="角色列表")
         discovery = normalize_miyoushe_roles(payload)
         self._miyoushe_zzz_roles = frozenset(

@@ -82,9 +82,9 @@ async def test_role_upstream_failure_is_expected_business_error(
 
 
 @pytest.mark.asyncio
-async def test_new_accounts_have_distinct_names_without_renaming_existing(local_state):
-    first = await local_state.create_account()
-    second = await local_state.create_account()
-    assert local_state.require_account(first).Name == "账号 1"
-    assert local_state.require_account(second).Name == "账号 2"
+async def test_new_accounts_do_not_rename_existing(local_state):
+    first = await local_state.create_account(" 账号一 ")
+    second = await local_state.create_account("账号二")
+    assert local_state.require_account(first).Name == "账号一"
+    assert local_state.require_account(second).Name == "账号二"
     assert local_state.require_account(UID).Name == "示例账号"

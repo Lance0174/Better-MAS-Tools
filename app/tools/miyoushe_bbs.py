@@ -12,10 +12,10 @@ import time
 
 from app.services.network import network
 
-from .miyoushe import SALT_DATA, prepare_miyoushe_session
+from .miyoushe import MIYOUSHE_VERSION, SALT_DATA, prepare_miyoushe_session
 
 BBS_API = "https://bbs-api.miyoushe.com"
-BBS_SALT = "idMMaGYmVgPzh3wxmWudUXKUPGidO7GM"
+BBS_SALT = "9c7b896d7483e9070b27c55f1959c4d5"
 TASK_KEYS = ("continuous_sign", "view_post_0", "post_up_0", "share_post_0")
 
 
@@ -98,7 +98,7 @@ class MiyousheBbsClient:
                 if key != "login_ticket"
             ),
             "x-rpc-device_id": device_id or session.device_id,
-            "x-rpc-app_version": "2.106.2",
+            "x-rpc-app_version": MIYOUSHE_VERSION,
             "x-rpc-client_type": "2",
             "x-rpc-channel": "miyousheluodi",
             "x-rpc-sys_version": "12",
@@ -211,13 +211,13 @@ class MiyousheBbsClient:
                     if key == "view_post_0":
                         await self.request(f"/post/api/getPostFull?post_id={post_id}")
                     elif key == "post_up_0":
+                        # 点赞端点与载荷对照 nonebot-plugin-mystool ac2e124
+                        # （/post/api/post/upvote + post_id/is_cancel）；
+                        # MihoyoBBSTools c401f21 用的是 sapi/upvotePost，两条都可用，
+                        # 这里沿用本文件开头声明的参考实现，不发多余的 gids 字段。
                         await self.request(
                             "/post/api/post/upvote",
-                            payload={
-                                "post_id": post_id,
-                                "is_cancel": False,
-                                "gids": "2",
-                            },
+                            payload={"post_id": post_id, "is_cancel": False},
                         )
                     else:
                         await self.request(
