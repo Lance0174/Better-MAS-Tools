@@ -182,17 +182,13 @@ class CommunityState:
             raise ValueError("账号组不存在")
         return self.data.accounts[key]
 
-    async def create_account(self) -> str:
+    async def create_account(self, name: str, *, enabled: bool = True) -> str:
+        name = name.strip()
+        if not name:
+            raise ValueError("请输入账号名称")
         uid = str(uuid4())
-
-        def create(candidate: SavedState) -> None:
-            names = {account.Name for account in candidate.accounts.values()}
-            number = 1
-            while f"账号 {number}" in names:
-                number += 1
-            candidate.accounts[uid] = AccountData(Name=f"账号 {number}")
-
-        await self.mutate(create)
+        account = AccountData(Name=name, Enabled=enabled)
+        await self.mutate(lambda candidate: candidate.accounts.update({uid: account}))
         return uid
 
     async def update_account(

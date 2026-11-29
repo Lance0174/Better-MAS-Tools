@@ -20,9 +20,9 @@
 
 #   Contact: DLmaster_361@163.com
 
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, SecretStr
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, StringConstraints
 
 from app.models.config import AccountData, SettingsData
 from app.models.gacha import GachaGame, GachaRecord
@@ -60,6 +60,9 @@ class GameSignAccountGroupConfig(BaseModel):
     KuroToken: str | None = Field(default=None, description="库街区登录凭证")
     SklandToken: str | None = Field(default=None, description="森空岛登录凭证")
     TaygedoToken: str | None = Field(default=None, description="塔吉多及云异环登录凭证")
+    JiaojiaojiaoToken: str | None = Field(
+        default=None, max_length=12500, repr=False, description="皎皎角 App 凭据 JSON，空串解绑"
+    )
     LastSignDate: str | None = Field(default=None, description="账号组上次签到日期")
 
 
@@ -119,10 +122,16 @@ class CommunityActivityOut(OutBase):
 class AccountOut(BaseModel):
     uid: str
     data: AccountData
+    jiaojiaojiaoConfigured: bool = False
 
 
 class AccountsOut(OutBase):
     data: list[AccountOut]
+
+
+class AccountCreateIn(BaseModel):
+    Name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+    Enabled: bool = True
 
 
 class AccountCreateOut(OutBase):
@@ -269,6 +278,27 @@ class KuroSmsAutomaticOut(OutBase):
 
 class KuroSmsLoginIn(KuroSmsSessionIn):
     smsCode: SecretStr = Field(min_length=6, max_length=6)
+
+
+class JiaojiaojiaoSmsCreateIn(AccountIdIn):
+    phone: SecretStr = Field(min_length=11, max_length=11)
+
+
+class JiaojiaojiaoSmsCreateOut(OutBase):
+    sessionId: str
+    captchaId: str
+
+
+class JiaojiaojiaoSmsSessionIn(BaseModel):
+    sessionId: str = Field(min_length=32, max_length=128)
+
+
+class JiaojiaojiaoSmsSendIn(JiaojiaojiaoSmsSessionIn):
+    verification: SecretStr = Field(min_length=3, max_length=8192)
+
+
+class JiaojiaojiaoSmsLoginIn(JiaojiaojiaoSmsSessionIn):
+    smsCode: SecretStr = Field(min_length=4, max_length=8)
 
 
 class MiyousheVerificationOut(BaseModel):

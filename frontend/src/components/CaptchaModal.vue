@@ -8,6 +8,7 @@ import { isAndroidLocal } from '@/services/android'
 const props = defineProps<{
   open: boolean
   version: 3 | 4
+  provider?: 'jiaojiaojiao'
   captchaId?: string
   gt?: string
   challenge?: string
@@ -21,6 +22,7 @@ const failed = ref(false)
 const ready = ref(false)
 const pageLoaded = ref(false)
 const failureReason = ref('standalone.captchaFailed')
+const isolatedFrame = computed(() => isAndroidLocal || props.provider === 'jiaojiaojiao')
 let loadTimer: ReturnType<typeof setTimeout> | undefined
 const reload = () => {
   clearTimeout(loadTimer)
@@ -32,7 +34,9 @@ const reload = () => {
   // iframe 自身脚本若被拦截，也必须结束等待并提供重试入口。
   loadTimer = setTimeout(() => {
     failureReason.value = pageLoaded.value
-      ? 'standalone.captchaNetworkFailed'
+      ? props.provider === 'jiaojiaojiao'
+        ? 'standalone.jiaojiaojiaoCaptchaFailed'
+        : 'standalone.captchaNetworkFailed'
       : 'standalone.captchaBackendFailed'
     failed.value = true
     logger.warn(t(failureReason.value))
@@ -40,7 +44,7 @@ const reload = () => {
 }
 const source = computed(
   () =>
-    `/captcha.html#${encodeURIComponent(
+    `${props.provider === 'jiaojiaojiao' ? '/assets/jiaojiaojiao-captcha.html' : '/captcha.html'}#${encodeURIComponent(
       JSON.stringify({
         version: props.version,
         captchaId: props.captchaId,
@@ -62,7 +66,7 @@ watch(
 function receive(event: MessageEvent) {
   if (
     !props.open ||
-    event.origin !== (isAndroidLocal ? 'null' : window.location.origin) ||
+    event.origin !== (isolatedFrame.value ? 'null' : window.location.origin) ||
     event.source !== frame.value?.contentWindow
   )
     return
@@ -93,9 +97,11 @@ function receive(event: MessageEvent) {
   }
   if ('error' in data) {
     failureReason.value =
-      'reason' in data && data.reason === 'policy'
-        ? 'standalone.captchaPolicyFailed'
-        : 'standalone.captchaNetworkFailed'
+      props.provider === 'jiaojiaojiao'
+        ? 'standalone.jiaojiaojiaoCaptchaFailed'
+        : 'reason' in data && data.reason === 'policy'
+          ? 'standalone.captchaPolicyFailed'
+          : 'standalone.captchaNetworkFailed'
     failed.value = true
     logger.warn(t(failureReason.value))
     return
@@ -133,7 +139,7 @@ onBeforeUnmount(() => {
         :key="nonce"
         ref="frame"
         :src="source"
-        :sandbox="isAndroidLocal ? 'allow-scripts' : 'allow-scripts allow-same-origin'"
+        :sandbox="isolatedFrame ? 'allow-scripts' : 'allow-scripts allow-same-origin'"
         class="captcha-frame"
         :title="t('standalone.humanVerification')"
       />

@@ -17,6 +17,7 @@ import draggable from 'vuedraggable'
 import type { AccountOut, StatusOut } from '@/api'
 import { useCommunityApi, errorMessage } from '@/composables/useCommunityApi'
 import { usePerformanceStore } from '@/stores/performance'
+import AdaptivePanel from '@/components/AdaptivePanel.vue'
 import AccountEditor from './components/AccountEditor.vue'
 import SignResults from './components/SignResults.vue'
 import MiyousheVerificationPanel from './MiyousheVerificationPanel.vue'
@@ -31,12 +32,13 @@ const accounts = ref<AccountOut[]>([])
 const status = ref<StatusOut | null>(null)
 const loading = ref(false)
 const adding = ref(false)
+const nameOpen = ref(false)
+const newName = ref('')
 const signing = ref(false)
 const ordering = ref(false)
 const error = ref('')
 const selected = ref<AccountOut | null>(null)
 const editorOpen = ref(false)
-const selectedNew = ref(false)
 const busy = computed(
   () => signing.value || status.value?.running === true || status.value?.activityRunning === true
 )
@@ -82,17 +84,23 @@ onUnmounted(() => {
   alive = false
   clearTimeout(timer)
 })
-const edit = (account: AccountOut, newlyCreated = false) => {
+const edit = (account: AccountOut) => {
   selected.value = account
-  selectedNew.value = newlyCreated
   editorOpen.value = true
 }
+const openNewAccount = () => {
+  newName.value = ''
+  nameOpen.value = true
+}
 const add = async () => {
+  const name = newName.value.trim()
+  if (!nameOpen.value || !name || adding.value || busy.value) return
   adding.value = true
   try {
-    const response = await api.createAccount()
+    const response = await api.createAccount({ Name: name })
+    nameOpen.value = false
+    edit(response.data)
     await load()
-    edit(response.data, true)
   } catch (cause) {
     message.error(errorMessage(cause, t('standalone.saveFailed')))
   } finally {
@@ -159,7 +167,7 @@ const sign = async () => {
           type="primary"
           :loading="adding"
           :disabled="busy"
-          @click="add"
+          @click="openNewAccount"
           ><PlusOutlined />{{ t('standalone.addAccount') }}</a-button
         >
         <template v-else
@@ -220,6 +228,16 @@ const sign = async () => {
                     t(account.data[item.field] ? 'standalone.ui.bound' : 'standalone.ui.unbound')
                   }}</small></span
                 >
+                <span :class="{ configured: account.jiaojiaojiaoConfigured }">
+                  {{ t('standalone.jiaojiaojiao')
+                  }}<small>{{
+                    t(
+                      account.jiaojiaojiaoConfigured
+                        ? 'standalone.ui.bound'
+                        : 'standalone.ui.unbound'
+                    )
+                  }}</small>
+                </span>
               </div>
               <footer>
                 <div class="account-order">
@@ -257,10 +275,45 @@ const sign = async () => {
         :results="status?.results ?? {}"
         :today="status?.today ?? ''"
     /></template>
+    <AdaptivePanel
+      :open="nameOpen"
+      :title="t('standalone.addAccount')"
+      :busy="adding"
+      desktop-modal
+      @close="nameOpen = false"
+    >
+      <a-form layout="vertical" :model="{ Name: newName }" @finish="add">
+        <a-form-item
+          name="Name"
+          :label="t('standalone.accountName')"
+          html-for="new-account-name"
+          required
+        >
+          <a-input
+            id="new-account-name"
+            v-model:value="newName"
+            :maxlength="80"
+            :disabled="adding"
+          />
+        </a-form-item>
+        <div class="panel-actions">
+          <a-button :disabled="adding" @click="nameOpen = false">{{
+            t('standalone.cancel')
+          }}</a-button>
+          <a-button
+            type="primary"
+            html-type="submit"
+            :loading="adding"
+            :disabled="!newName.trim() || busy"
+          >
+            {{ t('standalone.addAccount') }}
+          </a-button>
+        </div>
+      </a-form>
+    </AdaptivePanel>
     <AccountEditor
       :open="editorOpen"
       :account="selected"
-      :suggest-name="selectedNew"
       @close="editorOpen = false"
       @saved="load"
     />

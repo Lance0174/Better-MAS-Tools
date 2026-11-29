@@ -2,10 +2,12 @@ import axios from 'axios'
 import {
   ApiError,
   CommunityService,
+  JiaojiaojiaoService,
   KuroLoginService,
   MiyousheMissionsService,
   type GeetestV3Data,
   type GeetestV4Data,
+  type AccountCreateIn,
   type AccountUpdateIn,
   type AccountRolesIn,
   type SettingsData,
@@ -73,7 +75,7 @@ export function useCommunityApi() {
     submitMiyousheVerification: (sessionId: string, verification: GeetestV3Data) => MiyousheMissionsService.submitMiyousheVerification({ sessionId, verification }).then(assertSuccess),
     automaticKuroSms: (sessionId: string) => KuroLoginService.automaticKuroSms({ sessionId }).then(assertSuccess),
     listAccounts: () => CommunityService.listAccounts().then(assertSuccess),
-    createAccount: () => CommunityService.createAccount().then(assertSuccess),
+    createAccount: (body: AccountCreateIn) => CommunityService.createAccount(body).then(assertSuccess),
     listAccountRoles: (accountId: string, platform: AccountRolesIn['platform']) =>
       CommunityService.listAccountRoles({ accountId, platform }).then(assertSuccess),
     updateAccount: (body: AccountUpdateIn) =>
@@ -97,5 +99,13 @@ export function useCommunityApi() {
       KuroLoginService.loginKuroSms({ sessionId, smsCode }).then(assertSuccess),
     cancelKuroSms: (sessionId: string) =>
       KuroLoginService.cancelKuroSms({ sessionId }).then(assertSuccess),
+    createJiaojiaojiaoSms: (accountId: string, phone: string) =>
+      JiaojiaojiaoService.createJiaojiaojiaoSms({ accountId, phone }).then(assertSuccess),
+    sendJiaojiaojiaoSms: (sessionId: string, verification: string) =>
+      JiaojiaojiaoService.sendJiaojiaojiaoSms({ sessionId, verification }).then(assertSuccess),
+    loginJiaojiaojiaoSms: (sessionId: string, smsCode: string) =>
+      JiaojiaojiaoService.loginJiaojiaojiaoSms({ sessionId, smsCode }).then(assertSuccess),
+    cancelJiaojiaojiaoSms: (sessionId: string) =>
+      JiaojiaojiaoService.cancelJiaojiaojiaoSms({ sessionId }).then(assertSuccess),
   }
 }

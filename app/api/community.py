@@ -8,8 +8,9 @@ from fastapi import APIRouter, Request
 from app.core import accounts, login
 from app.core.runtime import runtime
 from app.core.state import state
-from app.models.config import SettingsData
+from app.models.config import AccountData, SettingsData
 from app.models.schema import (
+    AccountCreateIn,
     AccountCreateOut,
     AccountIdIn,
     AccountOut,
@@ -39,20 +40,27 @@ from app.utils.constants import UTC8
 router = APIRouter(prefix="/api", tags=["Community"])
 
 
+def _public_account(uid: str, data: AccountData) -> AccountOut:
+    """对外只保留「是否绑定」，皎皎角凭据本身不回传。"""
+    return AccountOut(
+        uid=uid,
+        data=data.model_copy(update={"JiaojiaojiaoToken": ""}),
+        jiaojiaojiaoConfigured=bool(data.JiaojiaojiaoToken),
+    )
+
+
 @router.get("/accounts", response_model=AccountsOut, operation_id="listAccounts")
 async def list_accounts() -> AccountsOut:
     return AccountsOut(
-        data=[
-            AccountOut(uid=uid, data=data) for uid, data in state.data.accounts.items()
-        ]
+        data=[_public_account(uid, data) for uid, data in state.data.accounts.items()]
     )
 
 
 @router.post("/accounts", response_model=AccountCreateOut, operation_id="createAccount")
-async def create_account() -> AccountCreateOut:
+async def create_account(body: AccountCreateIn) -> AccountCreateOut:
     runtime.require_idle()
-    uid = await state.create_account()
-    return AccountCreateOut(data=AccountOut(uid=uid, data=state.require_account(uid)))
+    uid = await state.create_account(body.Name, enabled=body.Enabled)
+    return AccountCreateOut(data=_public_account(uid, state.require_account(uid)))
 
 
 @router.post(
@@ -264,6 +272,8 @@ async def login_taygedo(body: TaygedoLoginIn) -> OutBase:
         await login.login_taygedo(
             body.accountId, body.phone, body.password.get_secret_value()
         )
+    except ValueError:
+        raise
     except Exception:
         raise ValueError("塔吉多登录失败，请检查账号密码或稍后重试") from None
     return OutBase(message="塔吉多凭据已保存")

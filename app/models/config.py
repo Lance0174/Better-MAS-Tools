@@ -19,6 +19,7 @@ class AccountData(BaseModel):
     KuroToken: str = Field(default="", repr=False)
     SklandToken: str = Field(default="", repr=False)
     TaygedoToken: str = Field(default="", repr=False)
+    JiaojiaojiaoToken: str = Field(default="", repr=False)
     LastSignDate: str = ""
 
 

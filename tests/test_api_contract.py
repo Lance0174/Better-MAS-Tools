@@ -61,7 +61,7 @@ def test_android_app_excludes_mas_and_keeps_settings_usable(tmp_path):
 
 
 def test_account_update_rejects_too_long_name_without_internal_text(client: TestClient):
-    uid = client.post("/api/accounts").json()["data"]["uid"]
+    uid = client.post("/api/accounts", json={"Name": "测试账号"}).json()["data"]["uid"]
     response = client.post(
         "/api/accounts/update",
         json={"accountId": uid, "data": {"Name": "x" * 81}},
@@ -84,6 +84,20 @@ def test_account_update_rejects_too_long_name_without_internal_text(client: Test
     assert accepted.status_code == 200
 
 
+def test_create_account_requires_explicit_name(client: TestClient):
+    for options in ({}, {"json": {}}, *({"json": {"Name": name}} for name in (None, "", " \t　", "x" * 81))):
+        response = client.post("/api/accounts", **options)
+        assert response.status_code == 422
+        assert response.json()["status"] == "error"
+    assert client.get("/api/accounts").json()["data"] == []
+
+    created = client.post("/api/accounts", json={"Name": "  测试账号  ", "Enabled": False})
+    assert created.status_code == 200
+    assert created.json()["data"]["data"]["Name"] == "测试账号"
+    assert created.json()["data"]["data"]["Enabled"] is False
+    assert client.get("/api/accounts").json()["data"] == [created.json()["data"]]
+
+
 def test_internal_validation_error_is_not_echoed(client: TestClient, monkeypatch):
     """端点内部抛出的 pydantic 校验失败不能按业务错误回显原文。"""
 
@@ -93,7 +107,7 @@ def test_internal_validation_error_is_not_echoed(client: TestClient, monkeypatch
         AccountData.model_validate({"Name": "y" * 81})
 
     monkeypatch.setattr(accounts_core, "update_account", broken_update)
-    uid = client.post("/api/accounts").json()["data"]["uid"]
+    uid = client.post("/api/accounts", json={"Name": "测试账号"}).json()["data"]["uid"]
     response = client.post(
         "/api/accounts/update",
         json={"accountId": uid, "data": {"Name": "合法名称"}},

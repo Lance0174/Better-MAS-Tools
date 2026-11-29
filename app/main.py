@@ -17,7 +17,7 @@ from pydantic import ValidationError
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.api.community import router
-from app.core import kuro_login, miyoushe_missions
+from app.core import jiaojiaojiao_login, kuro_login, miyoushe_missions
 from app.core.runtime import runtime
 from app.core.state import state
 from app.models.schema import SessionLoginIn, SessionOut
@@ -93,6 +93,7 @@ def create_app(
             logger.exception("工具启动或生命周期异常")
             raise
         finally:
+            jiaojiaojiao_login.clear_sessions()
             kuro_login.clear_sessions()
             miyoushe_missions.clear()
             for task in (scheduler, relay_task, wiki_task):
@@ -142,7 +143,7 @@ def create_app(
                     status_code=401,
                 )
         response = await call_next(request)
-        if request.url.path.startswith(("/api/", "/captcha.")):
+        if request.url.path.startswith(("/api/", "/captcha.")) or request.url.path == "/assets/jiaojiaojiao-captcha.html":
             response.headers["Cache-Control"] = "no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "no-referrer"
@@ -160,6 +161,19 @@ def create_app(
                 "style-src 'self' 'unsafe-inline' https://*.geetest.com https://*.geevisit.com https://*.gsensebot.com; img-src data: blob: https://*.geetest.com https://*.geevisit.com https://*.gsensebot.com http://*.geetest.com http://*.geevisit.com http://*.gsensebot.com; "
                 "connect-src https://*.geetest.com https://*.geevisit.com https://*.gsensebot.com http://*.geetest.com http://*.geevisit.com http://*.gsensebot.com; frame-src https://*.geetest.com; "
                 "base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+            )
+        elif request.url.path == "/assets/jiaojiaojiao-captcha.html":
+            captcha_hosts = (
+                "https://captcha.alicaptcha.com https://captchabak.alicaptcha.com "
+                "https://static.alicaptcha.com"
+            )
+            response.headers["Content-Security-Policy"] = (
+                "default-src 'none'; "
+                f"script-src 'self' https://dnabbs.yingxiong.com/lib/ct4.js {captcha_hosts}; "
+                f"style-src 'self' 'unsafe-inline' {captcha_hosts}; "
+                f"img-src data: blob: {captcha_hosts}; connect-src {captcha_hosts}; "
+                f"frame-src {captcha_hosts}; object-src 'none'; base-uri 'none'; "
+                "form-action 'none'; frame-ancestors 'self'; sandbox allow-scripts"
             )
         return response
 
@@ -282,8 +296,10 @@ def create_app(
         )
 
     async def conflict(_request: Request, error: RuntimeError):
+        # 冲突文案可能带账号名，回给客户端前与 400 路径一样先脱敏。
+        reason = sanitize_log_message(str(error))
         return JSONResponse(
-            {"code": 409, "status": "error", "message": str(error)}, status_code=409
+            {"code": 409, "status": "error", "message": reason}, status_code=409
         )
 
     app.add_exception_handler(CommunitySignInProgressError, conflict)
@@ -292,7 +308,11 @@ def create_app(
     async def unexpected(_request: Request, error: Exception):
         logger.opt(exception=error).error("请求未完成")
         return JSONResponse(
-            {"code": 500, "status": "error", "message": "操作未完成，请稍后重试"},
+            {
+                "code": 500,
+                "status": "error",
+                "message": f"操作未完成，请查看日志（编号 {_request.state.request_id}）",
+            },
             status_code=500,
         )
 
@@ -300,6 +320,7 @@ def create_app(
     from app.api.cloud import router as cloud_router
     from app.api.diagnostics import router as diagnostics_router
     from app.api.gacha import router as gacha_router
+    from app.api.jiaojiaojiao import router as jiaojiaojiao_router
     from app.api.kuro_login import router as kuro_login_router
     from app.api.miyoushe_missions import router as miyoushe_missions_router
     from app.api.updates import router as updates_router
@@ -316,6 +337,7 @@ def create_app(
         app.include_router(mas_router)
         app.include_router(relay_router)
     app.include_router(kuro_login_router)
+    app.include_router(jiaojiaojiao_router)
     app.include_router(miyoushe_missions_router)
     app.include_router(wiki_router)
     app.include_router(updates_router)

@@ -10,9 +10,10 @@ import ChoiceSelect from '@/components/ChoiceSelect.vue'
 import { confirmDialog } from '@/utils/confirmDialog'
 import QrLoginModal from '../QrLoginModal.vue'
 import KuroSmsLoginModal from '../KuroSmsLoginModal.vue'
+import JiaojiaojiaoSmsLoginModal from '../JiaojiaojiaoSmsLoginModal.vue'
 import { useQrLogin, type QrLoginProvider } from '../useQrLogin'
 
-const props = defineProps<{ open: boolean; account: AccountOut | null; suggestName?: boolean }>()
+const props = defineProps<{ open: boolean; account: AccountOut | null }>()
 const emit = defineEmits<{ close: []; saved: [] }>()
 const { t } = useI18n()
 const api = useCommunityApi()
@@ -23,6 +24,8 @@ const loggingIn = ref(false)
 const credentials = reactive({ phone: '', password: '' })
 const provider = ref<QrLoginProvider>('miyoushe')
 const kuroOpen = ref(false)
+const jiaojiaojiaoOpen = ref(false)
+const jiaojiaojiaoBound = ref(false)
 const passwordOpen = ref(false)
 const advancedOpen = ref<string[]>([])
 const nameOptions = ref<{ value: string; label: string }[]>([])
@@ -33,6 +36,7 @@ const tabs = [
   { key: 'SklandToken', label: 'skland' },
   { key: 'TaygedoToken', label: 'taygedo' },
   { key: 'KuroToken', label: 'kuro' },
+  { key: 'JiaojiaojiaoToken', label: 'jiaojiaojiao' },
 ] as const
 const dirty = computed(() => JSON.stringify(draft.value) !== baseline.value)
 const loadNames = async () => {
@@ -65,15 +69,16 @@ const loadNames = async () => {
       : []
   )
   nameOptions.value = [...new Map(choices.map(item => [item.value, item])).values()]
-  if (
-    props.suggestName &&
-    /^(新账号|账号 \d+)$/.test(draft.value.Name ?? '') &&
-    nameOptions.value.length
-  )
-    draft.value.Name = nameOptions.value[0]!.value
   namesLoading.value = false
+  // 后端用 status="partial" + warnings 说明「部分角色读取失败」（如塔吉多未重新登录），
+  // 只丢掉这些字段会让用户看到角色变少却没有任何原因，所以有告警就原样提示。
+  const notices = responses.flatMap(result =>
+    result.status === 'fulfilled' ? (result.value.warnings ?? []) : []
+  )
+  // 平台给了告警也要保留「一个名字都没取到」的兜底，否则用户只看到空列表。
   if (!choices.length && responses.some(result => result.status === 'rejected'))
-    message.warning(t('standalone.accountNamesFailed'))
+    notices.push(t('standalone.accountNamesFailed'))
+  if (notices.length) message.warning([...new Set(notices)].join('；'))
 }
 onBeforeUnmount(() => {
   nameGeneration++
@@ -84,6 +89,8 @@ watch(
   () => {
     if (props.open && props.account) {
       draft.value = { ...props.account.data }
+      delete draft.value.JiaojiaojiaoToken
+      jiaojiaojiaoBound.value = !!props.account.jiaojiaojiaoConfigured
       baseline.value = JSON.stringify(draft.value)
       void loadNames()
     } else {
@@ -95,6 +102,7 @@ watch(
     nameOptions.value = []
     // 切换账号或关窗时复位短信登录弹窗，否则给另一个账号重开编辑会沿用它上次的打开状态。
     kuroOpen.value = false
+    jiaojiaojiaoOpen.value = false
     credentials.phone = ''
     credentials.password = ''
   },
@@ -124,6 +132,22 @@ const qr = useQrLogin({
   provider: () => provider.value,
   logger: getLogger('扫码登录'),
 })
+const onJiaojiaojiaoSaved = (accountId: string) => {
+  if (!props.open || props.account?.uid !== accountId) return
+  delete draft.value.JiaojiaojiaoToken
+  jiaojiaojiaoBound.value = true
+  emit('saved')
+}
+const isBound = (key: (typeof tabs)[number]['key']) =>
+  key === 'JiaojiaojiaoToken'
+    ? draft.value.JiaojiaojiaoToken === undefined
+      ? jiaojiaojiaoBound.value
+      : !!draft.value.JiaojiaojiaoToken
+    : !!draft.value[key]
+const setJiaojiaojiaoCredential = (value: string) => {
+  if (value.trim()) draft.value.JiaojiaojiaoToken = value
+  else delete draft.value.JiaojiaojiaoToken
+}
 const startQr = (next: QrLoginProvider) => {
   provider.value = next
   void qr.start()
@@ -134,6 +158,7 @@ const close = () => {
     qr.cancel()
     // 与扫码弹窗同样在这里收尾：关抽屉即复位短信登录弹窗，下次打开不会被残留状态顶出来。
     kuroOpen.value = false
+    jiaojiaojiaoOpen.value = false
     credentials.password = ''
     emit('close')
   }
@@ -160,6 +185,7 @@ const save = async () => {
     baseline.value = JSON.stringify(draft.value)
     // 保存成功后直接 emit('close')，不经过 close()，这里同步复位短信登录弹窗。
     kuroOpen.value = false
+    jiaojiaojiaoOpen.value = false
     message.success(t('standalone.saved'))
     emit('saved')
     emit('close')
@@ -232,7 +258,7 @@ const passwordLogin = async () => {
           <span class="binding-avatar">{{ t(`standalone.${tab.label}`).slice(0, 1) }}</span>
           <div>
             <strong>{{ t(`standalone.${tab.label}`) }}</strong>
-            <p>{{ t(draft[tab.key] ? 'standalone.ui.bound' : 'standalone.ui.unbound') }}</p>
+            <p>{{ t(isBound(tab.key) ? 'standalone.ui.bound' : 'standalone.ui.unbound') }}</p>
           </div>
           <a-button
             v-if="tab.key === 'MiyousheToken' || tab.key === 'SklandToken'"
@@ -241,6 +267,9 @@ const passwordLogin = async () => {
           >
           <a-button v-else-if="tab.key === 'KuroToken'" @click="kuroOpen = true">{{
             t(draft[tab.key] ? 'standalone.ui.signAgain' : 'standalone.kuroSmsLogin')
+          }}</a-button>
+          <a-button v-else-if="tab.key === 'JiaojiaojiaoToken'" @click="jiaojiaojiaoOpen = true">{{
+            t(isBound(tab.key) ? 'standalone.ui.signAgain' : 'standalone.jiaojiaojiaoSmsLogin')
           }}</a-button>
           <a-button v-else @click="passwordOpen = !passwordOpen">{{
             t(draft[tab.key] ? 'standalone.ui.signAgain' : 'standalone.ui.signIn')
@@ -271,9 +300,44 @@ const passwordLogin = async () => {
             :key="tab.key"
             :name="tab.key"
             :label="t(`standalone.${tab.label}`)"
-            :extra="t('standalone.tokenHint')"
-            ><a-input-password v-model:value="draft[tab.key]" autocomplete="off" spellcheck="false"
-          /></a-form-item>
+            :extra="
+              t(
+                tab.key === 'JiaojiaojiaoToken'
+                  ? 'standalone.jiaojiaojiaoCredentialHint'
+                  : 'standalone.tokenHint'
+              )
+            "
+          >
+            <a-input-password
+              v-if="tab.key === 'JiaojiaojiaoToken'"
+              :value="draft.JiaojiaojiaoToken ?? ''"
+              autocomplete="off"
+              spellcheck="false"
+              @update:value="setJiaojiaojiaoCredential"
+            />
+            <a-input-password
+              v-else
+              v-model:value="draft[tab.key]"
+              autocomplete="off"
+              spellcheck="false"
+            />
+            <a-button
+              v-if="tab.key === 'JiaojiaojiaoToken' && jiaojiaojiaoBound"
+              type="link"
+              @click="
+                draft.JiaojiaojiaoToken === ''
+                  ? setJiaojiaojiaoCredential('')
+                  : (draft.JiaojiaojiaoToken = '')
+              "
+              >{{
+                t(
+                  draft.JiaojiaojiaoToken === ''
+                    ? 'standalone.jiaojiaojiaoUndoUnbind'
+                    : 'standalone.jiaojiaojiaoUnbind'
+                )
+              }}</a-button
+            >
+          </a-form-item>
           <a-form-item
             name="CloudGenshinToken"
             :label="t('standalone.cloudToken')"
@@ -306,6 +370,12 @@ const passwordLogin = async () => {
     :account-id="account?.uid"
     @close="kuroOpen = false"
     @saved="syncCredential('KuroToken')"
+  />
+  <JiaojiaojiaoSmsLoginModal
+    :open="jiaojiaojiaoOpen && open"
+    :account-id="account?.uid"
+    @close="jiaojiaojiaoOpen = false"
+    @saved="onJiaojiaojiaoSaved"
   />
 </template>
 

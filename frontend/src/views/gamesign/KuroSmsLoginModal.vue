@@ -96,7 +96,12 @@ const send = async (solution: Record<string, string>) => {
   const current = generation
   busy.value = true
   try {
-    await api.sendKuroSms(sessionId.value, solution as GeetestV4Data)
+    // 极验 4 的 getValidate() 不保证带 captcha_id；安卓侧同样用挑战里的 id 兜底，
+    // 后端会校验它与 KURO_CAPTCHA_ID 一致，缺字段会被判成「请先完成人机验证」。
+    await api.sendKuroSms(sessionId.value, {
+      ...solution,
+      captcha_id: solution.captcha_id || captchaId.value,
+    } as GeetestV4Data)
     if (current !== generation) return
     markSent()
   } catch (cause) {
@@ -183,7 +188,7 @@ const login = async () => {
     >
   </AdaptivePanel>
   <CaptchaModal
-    :open="verifying"
+    :open="verifying && open"
     :version="4"
     :captcha-id="captchaId"
     @close="verifying = false"
