@@ -78,13 +78,13 @@
       "path": "app/tools/miyoushe.py",
       "source": "app/tools/miyoushe.py",
       "source_sha256": "79a75e488aadf8d5d5bc1f486b8cfa627470099abba921d3e35f603b631d8955",
-      "standalone_sha256": "77392512dceac46f474ba9ebda03a31af221c50cac01b56eba50a5f4c0b4b8b0"
+      "standalone_sha256": "5bcdbad11ed2857e36e31ecb9f5967dd6fb4dc97e22c6eb4cbd2a8ba05a36493"
     },
     {
       "path": "app/tools/miyoushe_qr.py",
       "source": "app/tools/miyoushe_qr.py",
       "source_sha256": "0cb281f2dee79625793bf05f99468bed3730e0ed0f31c1fb2c0330bfe15c6a9d",
-      "standalone_sha256": "f61002b0b42690cd63ed8df36c225cba30478a1918e1bfd0d206de45e378d54d"
+      "standalone_sha256": "37429098bd91dc5920918bdc47aee2f63fc945457ea5bc89a9ea973d84bd5d06"
     },
     {
       "path": "app/tools/skland.py",

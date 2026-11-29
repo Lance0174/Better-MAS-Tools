@@ -64,7 +64,9 @@ logger = get_logger("米游社签到任务")
 ROLES_URL = "https://api-takumi.mihoyo.com/binding/api/getUserGameRolesByCookie"
 # App 扫码只需 stoken、mid 和 stuid；请求契约参考 Starward PassportClient。
 APP_ROLES_URL = "https://api-takumi.miyoushe.com/binding/api/getUserGameRolesByStoken"
-_APP_ROLES_DS_SALT = "24cf11fb14a84f0683e7cadf7c788ba2"
+# 移动端 DS 盐值必须与 MIYOUSHE_VERSION 同源升级：2.117.0 对应下面这组。
+# 旧盐 24cf11fb14a84f0683e7cadf7c788ba2 会让该接口固定返回 -10001 invalid request。
+_APP_ROLES_DS_SALT = "9c7b896d7483e9070b27c55f1959c4d5"
 SIGN_URL = "https://api-takumi.mihoyo.com/event/luna/sign"
 ZZZ_SIGN_URL = "https://act-nap-api.mihoyo.com/event/luna/zzz/sign"
 ZZZ_INFO_URL = "https://act-nap-api.mihoyo.com/event/luna/zzz/info"
@@ -108,7 +110,7 @@ _TOKEN_VALUE_PATTERN = re.compile(r"[A-Za-z0-9_\-.=+/]{1,4096}")
 # DS 签名 Salt（对齐 MihoyoBBSTools）
 # 版本号与 DS 盐是配套的：改 MIYOUSHE_VERSION 必须同时核对 BBS_SALT（miyoushe_bbs.py）
 # 与 SALT_DATA，三者错配会让签名静默失效、接口只回「请求异常」。
-MIYOUSHE_VERSION = "2.117.0"  # MihoyoBBSTools c401f21 的版本与 DS 参数配套。
+MIYOUSHE_VERSION = "2.117.0"  # 必须与 _APP_ROLES_DS_SALT 同源升级（MihoyoBBSTools c401f21）
 SALT_WEB = "4751cb5557bfad5e249e58462c39fb0a"
 SALT_DATA = "t0qEgfub6cvueAPgR5m9aQWWVciEer7v"  # 有 body/query 的请求（x6）
 
@@ -1253,6 +1255,18 @@ async def miyoushe_sign_in(
     return results
 
 
+def _role_response_retcode(response: httpx.Response) -> int | None:
+    """读取角色接口返回码；风控页等非 JSON 响应返回 None。"""
+
+    try:
+        payload = response.json()
+    except ValueError:
+        return None
+    if not isinstance(payload, dict):
+        return None
+    return _coerce_retcode(payload.get("retcode"))
+
+
 async def fetch_miyoushe_role_response(
     client: httpx.AsyncClient,
     cookies: dict[str, str],
@@ -1260,14 +1274,31 @@ async def fetch_miyoushe_role_response(
     device_id: str,
     timeout: float,
 ) -> httpx.Response:
-    """按已保存的登录凭据选择角色接口，扫码会话无需再派生 Cookie Token。"""
+    """按凭据形态选择角色接口：优先网页 Cookie，App 会话只作兜底。
+
+    扫码换票后一定有 cookie_token，网页接口最稳；把 stoken_v2 塞进
+    getGameRolesByStoken 的 stoken Cookie 会被判 -100（登录状态失效）。
+    """
+
     headers = {**BASE_HEADERS, "x-rpc-device_id": device_id}
     uid = _get_stuid(cookies)
+    cookie_token = cookies.get("cookie_token") or cookies.get("cookie_token_v2") or ""
     legacy_stoken = cookies.get("stoken", "")
     stoken = cookies.get("stoken_v2") or (
         legacy_stoken if legacy_stoken.startswith("v2_") else ""
     )
     mid = cookies.get("mid", "")
+
+    if uid and cookie_token:
+        headers["DS"] = _generate_ds()
+        response = await client.get(
+            ROLES_URL, headers=headers, cookies=cookies, timeout=timeout
+        )
+        if _role_response_retcode(response) == 0 or not (stoken and mid):
+            return response
+        # 网页凭据失效时再用 App 会话兜底，兼容旧凭据或 ltoken 缺失。
+        logger.debug("网页角色接口未返回成功，改用 App 会话重试")
+
     if uid and stoken and mid:
         headers.pop("Origin", None)
         headers.pop("X-Requested-With", None)
