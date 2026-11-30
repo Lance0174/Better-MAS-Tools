@@ -64,7 +64,9 @@ logger = get_logger("米游社签到任务")
 ROLES_URL = "https://api-takumi.mihoyo.com/binding/api/getUserGameRolesByCookie"
 # App 扫码只需 stoken、mid 和 stuid；请求契约参考 Starward PassportClient。
 APP_ROLES_URL = "https://api-takumi.miyoushe.com/binding/api/getUserGameRolesByStoken"
-_APP_ROLES_DS_SALT = "24cf11fb14a84f0683e7cadf7c788ba2"
+# 移动端 DS 盐值必须与 MIYOUSHE_VERSION 同源升级：2.117.0 对应下面这组。
+# 旧盐 24cf11fb14a84f0683e7cadf7c788ba2 会让该接口固定返回 -10001 invalid request。
+_APP_ROLES_DS_SALT = "9c7b896d7483e9070b27c55f1959c4d5"
 SIGN_URL = "https://api-takumi.mihoyo.com/event/luna/sign"
 ZZZ_SIGN_URL = "https://act-nap-api.mihoyo.com/event/luna/zzz/sign"
 ZZZ_INFO_URL = "https://act-nap-api.mihoyo.com/event/luna/zzz/info"
@@ -108,7 +110,7 @@ _TOKEN_VALUE_PATTERN = re.compile(r"[A-Za-z0-9_\-.=+/]{1,4096}")
 # DS 签名 Salt（对齐 MihoyoBBSTools）
 # 版本号与 DS 盐是配套的：改 MIYOUSHE_VERSION 必须同时核对 BBS_SALT（miyoushe_bbs.py）
 # 与 SALT_DATA，三者错配会让签名静默失效、接口只回「请求异常」。
-MIYOUSHE_VERSION = "2.117.0"  # MihoyoBBSTools c401f21 的版本与 DS 参数配套。
+MIYOUSHE_VERSION = "2.117.0"  # 必须与 _APP_ROLES_DS_SALT 同源升级（MihoyoBBSTools c401f21）
 SALT_WEB = "4751cb5557bfad5e249e58462c39fb0a"
 SALT_DATA = "t0qEgfub6cvueAPgR5m9aQWWVciEer7v"  # 有 body/query 的请求（x6）
 
@@ -869,6 +871,12 @@ async def derive_miyoushe_tokens(
                 str(_as_token_exchange_error("旧版派生 cookie_token", error))
             )
 
+    derived_uid = tokens.get("uid", "")
+    if derived_uid and derived_uid != stuid:
+        # 派生接口有时会返回另一个账号的 uid。此时 token 与 Cookie 里的
+        # stuid 不同源，写回会把两个账号混成一份凭据，必须整次拒绝。
+        raise ValueError("换票返回的 UID 与 Cookie 不一致，已拒绝写回")
+
     if not tokens.get("cookie_token"):
         for failure in failures:
             logger.debug(f"换票回退链路失败: {failure}")
@@ -1057,11 +1065,17 @@ async def miyoushe_sign_in(
         updated_cookie = effective_cookie
 
     # 获取游戏角色列表
+    async def on_role_cookie_update(serialized: str) -> None:
+        nonlocal effective_cookie, updated_cookie
+        effective_cookie = merge_miyoushe_cookie_update(effective_cookie, serialized)
+        updated_cookie = effective_cookie
+
     try:
         roles = await _get_game_roles(
             effective_cookie,
             proxy=proxy,
             device_id=device_id,
+            on_cookie_update=on_role_cookie_update,
         )
     except _RiskControlError:
         logger.warning("获取米游社游戏角色被风控")
@@ -1253,14 +1267,34 @@ async def miyoushe_sign_in(
     return results
 
 
+def _role_response_retcode(response: httpx.Response) -> int | None:
+    """读取角色接口返回码；风控页等非 JSON 响应返回 None。"""
+
+    try:
+        payload = response.json()
+    except ValueError:
+        return None
+    if not isinstance(payload, dict):
+        return None
+    return _coerce_retcode(payload.get("retcode"))
+
+
 async def fetch_miyoushe_role_response(
     client: httpx.AsyncClient,
     cookies: dict[str, str],
     *,
     device_id: str,
     timeout: float,
+    proxy: str | None = None,
+    on_cookie_update: Callable[[str], Awaitable[None]] | None = None,
 ) -> httpx.Response:
-    """按已保存的登录凭据选择角色接口，扫码会话无需再派生 Cookie Token。"""
+    """按凭据形态选择角色接口：网页 Cookie 优先，失败时按需换票刷新。
+
+    扫码换票后一定有 cookie_token，网页接口最稳；把 stoken_v2 塞进
+    getGameRolesByStoken 的 stoken Cookie 会被判 -100（登录状态失效），
+    所以 App 会话只作最后兜底；网页 -100 时先尝试换票刷新再重试网页。
+    """
+
     headers = {**BASE_HEADERS, "x-rpc-device_id": device_id}
     uid = _get_stuid(cookies)
     legacy_stoken = cookies.get("stoken", "")
@@ -1268,6 +1302,62 @@ async def fetch_miyoushe_role_response(
         legacy_stoken if legacy_stoken.startswith("v2_") else ""
     )
     mid = cookies.get("mid", "")
+    refreshed = False
+
+    def current_cookie_token() -> str:
+        return cookies.get("cookie_token") or cookies.get("cookie_token_v2") or ""
+
+    async def refresh_cookie_token() -> bool:
+        nonlocal refreshed
+        if refreshed or not (uid and stoken and mid):
+            return False
+        try:
+            tokens = await derive_miyoushe_tokens(stoken, mid, uid, proxy)
+        except ValueError as error:
+            _log_miyoushe_exception("角色接口换票刷新失败", error)
+            return False
+        apply_miyoushe_token_updates(cookies, tokens)
+        if tokens.get("uid"):
+            _ensure_uid_aliases(cookies, tokens["uid"])
+        refreshed = True
+        if on_cookie_update is not None:
+            try:
+                await on_cookie_update(_build_cookie_str(cookies))
+            except Exception as error:
+                _log_miyoushe_exception("角色接口刷新凭据回写失败", error)
+        return True
+
+    web_response: httpx.Response | None = None
+    web_code: int | None = None
+
+    if uid:
+        # 旧凭据只有 stoken_v2 + mid 时，先换票补出 cookie_token，避免直接
+        # 落到 App 会话分支。
+        if not current_cookie_token() and stoken and mid:
+            await refresh_cookie_token()
+        if current_cookie_token():
+            headers["DS"] = _generate_ds()
+            web_response = await client.get(
+                ROLES_URL, headers=headers, cookies=cookies, timeout=timeout
+            )
+            web_code = _role_response_retcode(web_response)
+            if web_code == 0:
+                return web_response
+            if web_code == -100:
+                # cookie_token 存在但已过期时，先换票刷新再重试网页接口；
+                # 这一步不能省，否则会带着过期凭据直接退到必败的 App 会话。
+                if await refresh_cookie_token():
+                    headers["DS"] = _generate_ds()
+                    web_response = await client.get(
+                        ROLES_URL, headers=headers, cookies=cookies, timeout=timeout
+                    )
+                    web_code = _role_response_retcode(web_response)
+                    if web_code == 0:
+                        return web_response
+            if not (stoken and mid):
+                return web_response
+            logger.debug("网页角色接口未返回成功，改用 App 会话兜底")
+
     if uid and stoken and mid:
         headers.pop("Origin", None)
         headers.pop("X-Requested-With", None)
@@ -1279,12 +1369,20 @@ async def fetch_miyoushe_role_response(
                 "DS": _generate_ds(app=True),
             }
         )
-        return await client.get(
+        response = await client.get(
             APP_ROLES_URL,
             headers=headers,
             cookies={"stuid": uid, "stoken": stoken, "mid": mid},
             timeout=timeout,
         )
+        if web_response is not None and web_code is not None:
+            # 保留网页侧错误码，调用方才能区分「登录失效」和「网页接口
+            # 另有问题被 App 兜底掩盖」，而不是只看到最后一次 retcode。
+            response.extensions["miyoushe_web_retcode"] = web_code
+        return response
+
+    if web_response is not None:
+        return web_response
 
     headers["DS"] = _generate_ds()
     return await client.get(
@@ -1297,12 +1395,15 @@ async def _get_game_roles(
     *,
     proxy: str | None = None,
     device_id: str = "",
+    on_cookie_update: Callable[[str], Awaitable[None]] | None = None,
 ) -> list[dict[str, object]]:
     """获取游戏角色列表
 
     兼容两种 API 返回结构：
     - 扁平结构: data.list 直接是角色数组
     - 嵌套结构: data.list[].list[] 是角色数组（按游戏分组）
+
+    on_cookie_update 用于角色接口换票刷新后回写新 Cookie。
     """
     session = prepare_miyoushe_session(cookie)
     resolved_proxy = proxy if proxy is not None else network.proxy
@@ -1312,11 +1413,18 @@ async def _get_game_roles(
             session.cookies,
             device_id=device_id or session.device_id,
             timeout=30.0,
+            proxy=proxy,
+            on_cookie_update=on_cookie_update,
         )
         rsp = _safe_json_parse(response)
 
     code = _coerce_retcode(rsp.get("retcode"))
     if code != 0:
+        web_code = response.extensions.get("miyoushe_web_retcode")
+        if web_code is not None and web_code != code:
+            raise ValueError(
+                f"米游社角色列表返回业务失败（网页业务码 {web_code}，App 业务码 {code}）"
+            )
         raise ValueError(f"米游社角色列表返回业务失败（业务码 {code}）")
 
     # data 可能为 null（无绑定角色），list 里也可能混入非对象元素；逐层收窄再取字段。

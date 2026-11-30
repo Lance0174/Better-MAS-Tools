@@ -413,7 +413,8 @@ class CommunityActivityProvider:
 
     一个 provider 实例应覆盖一个账号组的全部游戏，以便在同一轮查询内共享
     森空岛刷新结果、米游社官方设备指纹和请求间隔。凭据默认只保留在内存中；
-    ``on_credential_update`` 只有由调用方显式提供时才会收到刷新后的森空岛值。
+    ``on_credential_update`` 只有由调用方显式提供时，才会收到刷新后的森空岛
+    值或米游社 Cookie；当前活动页生产调用未提供回调，米游社刷新只在本轮生效。
     """
 
     platform: str
@@ -623,6 +624,7 @@ class CommunityActivityProvider:
         from .miyoushe import (
             ROLES_URL,
             fetch_miyoushe_role_response,
+            prepare_miyoushe_session,
         )
 
         target = CommunityActivityTarget(
@@ -649,11 +651,21 @@ class CommunityActivityProvider:
                     require_activity=False,
                 )
                 await self._wait_miyoushe_request()
+
+                async def on_cookie_update(serialized: str) -> None:
+                    refreshed = prepare_miyoushe_session(serialized)
+                    async with self._state_lock:
+                        self._miyoushe_cookies = dict(refreshed.cookies)
+                        self._miyoushe_capabilities = refreshed.capabilities
+                    await self._publish_credential_update(serialized)
+
                 response = await fetch_miyoushe_role_response(
                     client,
                     cookies,
                     device_id=device_id,
                     timeout=_ACTIVITY_REQUEST_TIMEOUT,
+                    proxy=self.proxy,
+                    on_cookie_update=on_cookie_update,
                 )
         except httpx.TimeoutException as exc:
             raise CommunityActivityTransportError(
@@ -672,8 +684,14 @@ class CommunityActivityProvider:
         code = _response_code(payload)
         if code is None:
             raise CommunityActivityTransportError("米游社角色列表缺少业务状态", status="failed")
-        if code in {-100, 10000, 10001}:
+        web_code = response.extensions.get("miyoushe_web_retcode")
+        if code in {-100, 10000, 10001} and (web_code is None or web_code == code):
             raise CommunityActivityTransportError("米游社登录状态已失效，请重新登录后获取角色", status="limited")
+        if web_code is not None and web_code != code:
+            raise CommunityActivityTransportError(
+                f"米游社角色列表返回业务失败（网页 {web_code} / App {code}）",
+                status="failed",
+            )
         _raise_business_error(payload, platform="米游社", game="角色列表")
         discovery = normalize_miyoushe_roles(payload)
         self._miyoushe_zzz_roles = frozenset(

@@ -82,9 +82,6 @@ PASSPORT_APP_USER_AGENT = "Mozilla/5.0 miHoYoBBS/2.90.1 Capture/2.2.0"
 _PASSPORT_APP_TICKET_PREFIX = "passport-bbs:"
 _LEGACY_PASSPORT_APP_TICKET_PREFIX = "passport-app:"
 _LEGACY_PASSPORT_APP_ID = "ddxf5dufpuyo"
-PASSPORT_LTOKEN_URL = (
-    "https://passport-api.mihoyo.com/account/auth/api/getLTokenBySToken"
-)
 # ---- GameToken QR 登录 API（参考项目已确认的请求/响应形状） ----
 GAME_TOKEN_CHECK_URL = "https://hk4e-sdk.mihoyo.com/hk4e_cn/combo/panda/qrcode/query"
 GAME_TOKEN_STOKEN_URL = (
@@ -363,16 +360,39 @@ def _passport_app_qr_headers(
     return headers
 
 
-async def _supplement_qr_tokens(
-    cookie_parts: dict[str, str], device: str, proxy: str | None = None
-) -> None:
-    """按 Passport 协议补取缺少的 Token，派生失败不丢弃已取得的凭据。"""
+# 扫码确认后仍缺 cookie_token 时的统一提示：签到没有它无法发起，
+# 不能再按「登录成功」保存半套凭据。
+QR_SIGN_CREDENTIAL_INCOMPLETE_MESSAGE = (
+    "扫码确认成功，但签到凭据补全失败，登录未完成；"
+    "请重新扫码，或在账号编辑中改用 Cookie 录入"
+)
 
-    from .miyoushe import PASSPORT_COOKIE_URL
+
+def _has_qr_cookie_token(cookie_parts: dict[str, str]) -> bool:
+    """凭据是否包含签到所需的 cookie_token（含 v2 别名）。"""
+
+    return bool(
+        cookie_parts.get("cookie_token") or cookie_parts.get("cookie_token_v2")
+    )
+
+
+async def _supplement_qr_tokens(
+    cookie_parts: dict[str, str], proxy: str | None = None
+) -> bool:
+    """补全扫码凭据缺少的 token，返回是否已具备签到所需的 cookie_token。
+
+    旧的 getCookieAccountInfoBySToken 已被上游判废（返回 -464），扫码后必须
+    与签到共用通行证换票；派生失败时保留已取得的字段，由调用方决定是否放行。
+    """
+
+    from .miyoushe import apply_miyoushe_token_updates, derive_miyoushe_tokens
 
     _add_qr_cookie_aliases(cookie_parts)
-    stoken = cookie_parts.get("stoken_v2") or cookie_parts.get("stoken")
-    mid = cookie_parts.get("mid")
+    if _has_qr_cookie_token(cookie_parts):
+        return True
+
+    stoken = cookie_parts.get("stoken_v2") or cookie_parts.get("stoken") or ""
+    mid = cookie_parts.get("mid") or ""
     uid = next(
         (
             cookie_parts[key]
@@ -382,56 +402,21 @@ async def _supplement_qr_tokens(
         "",
     )
     if not stoken or not mid or not uid:
-        return
-    pending = tuple(
-        (field, url)
-        for field, url in (
-            ("ltoken", PASSPORT_LTOKEN_URL),
-            ("cookie_token", PASSPORT_COOKIE_URL),
-        )
-        if not cookie_parts.get(field)
-    )
-    if not pending:
-        return
+        logger.warning("扫码凭据缺少 stoken、mid 或 UID，无法补全 cookie_token")
+        return False
 
-    headers = {
-        "x-rpc-client_type": "1",
-        "x-rpc-device_id": device,
-        "x-rpc-game_biz": "bbs_cn",
-        "x-rpc-app_version": "2.63.1",
-        "User-Agent": "Hyperion/275 CFNetwork/1402.0.8 Darwin/22.2.0",
-    }
-    async with network.client(
-        proxy=proxy or network.proxy,
-        trust_env=False,
-        cookies={"stoken": stoken, "mid": mid, "stuid": uid},
-    ) as client:
-        for field, url in pending:
-            try:
-                response = await client.get(url, headers=headers, timeout=10.0)
-                response.raise_for_status()
-                payload = response.json()
-                data = payload.get("data") if isinstance(payload, dict) else None
-                if (
-                    not isinstance(payload, dict)
-                    or payload.get("retcode") not in (0, "0")
-                    or not isinstance(data, dict)
-                ):
-                    raise ValueError("Token 派生响应无效")
-                token = data.get(field)
-                if not isinstance(token, str) or not token.strip():
-                    raise ValueError("Token 派生响应缺少认证字段")
-                if field == "cookie_token" and str(data.get("uid") or "") != uid:
-                    raise ValueError("Token 派生账号不一致")
-            except (httpx.HTTPError, OSError, ValueError) as error:
-                logger.warning(
-                    format_exception_reason(
-                        error, stage=f"扫码补全 {field} 失败", include_message=False
-                    )
-                )
-                continue
-            cookie_parts[field] = token.strip()
+    try:
+        tokens = await derive_miyoushe_tokens(stoken, mid, uid, proxy=proxy)
+    except ValueError as error:
+        logger.warning(
+            format_exception_reason(error, stage="扫码补全 cookie_token 失败")
+        )
+        return False
+
+    # ltoken 一并写入，供 -100 续签时替换；签到只强制要求 cookie_token。
+    apply_miyoushe_token_updates(cookie_parts, tokens)
     _add_qr_cookie_aliases(cookie_parts)
+    return _has_qr_cookie_token(cookie_parts)
 
 
 def _passport_app_qr_data(payload: object) -> tuple[str, str] | None:
@@ -693,7 +678,13 @@ async def _check_passport_app_qr_status(
             "status": "Error",
             "error": "扫码确认成功但响应未包含用户 UID",
         }
-    await _supplement_qr_tokens(cookie_parts, device, proxy)
+    if not await _supplement_qr_tokens(cookie_parts, proxy):
+        cookie_parts.clear()
+        logger.warning("Passport App 扫码确认后未能补全 cookie_token，登录未完成")
+        return {
+            "status": "Error",
+            "message": QR_SIGN_CREDENTIAL_INCOMPLETE_MESSAGE,
+        }
     cookies_str = _serialize_cookie_parts(cookie_parts)
     cookie_parts.clear()
     logger.info("Passport App QR 确认成功，已取得扫码凭据")
@@ -832,7 +823,13 @@ async def _check_game_token_qr_status(
             "status": "Error",
             "error": "完整登录凭据缺少 stoken_v2 或配套 mid",
         }
-    await _supplement_qr_tokens(cookie_parts, device, proxy)
+    if not await _supplement_qr_tokens(cookie_parts, proxy):
+        cookie_parts.clear()
+        logger.warning("GameToken 扫码确认后未能补全 cookie_token，登录未完成")
+        return {
+            "status": "Error",
+            "message": QR_SIGN_CREDENTIAL_INCOMPLETE_MESSAGE,
+        }
     cookies_str = _serialize_cookie_parts(cookie_parts)
     logger.info("GameToken QR 确认成功，已换取扫码凭据")
     return {"status": "Confirmed", "cookies_str": cookies_str}
@@ -942,7 +939,13 @@ async def check_qr_status(
                 }
             if not _has_qr_uid_cookie(cookie_parts):
                 return {"status": "Error", "error": "扫码确认成功但响应未包含用户 UID"}
-            await _supplement_qr_tokens(cookie_parts, device, proxy)
+            if not await _supplement_qr_tokens(cookie_parts, proxy):
+                cookie_parts.clear()
+                logger.warning("扫码确认后未能补全 cookie_token，登录未完成")
+                return {
+                    "status": "Error",
+                    "message": QR_SIGN_CREDENTIAL_INCOMPLETE_MESSAGE,
+                }
             cookies_str = _serialize_cookie_parts(cookie_parts)
             logger.info(
                 f"QR 确认成功, 获取到 cookies: {bool(cookies_str)}, "
