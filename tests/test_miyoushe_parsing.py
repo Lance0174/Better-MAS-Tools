@@ -61,7 +61,10 @@ async def test_saved_qr_session_reuses_app_role_contract_for_sign_and_account_ed
     role = {"game_biz": "hk4e_cn", "region": "cn_gf01", "game_uid": "100002", "nickname": "合成旅行者"}
 
     def handle(request):
-        assert request.url.host == "api-takumi.miyoushe.com"
+        # 该凭据没有 cookie_token：新链路会先尝试换票，换票失败后才走 App
+        # 会话。这里让换票链路统一返回失败，继续验证 App 角色契约本身。
+        if request.url.host != "api-takumi.miyoushe.com":
+            return httpx.Response(200, json={"retcode": -464})
         assert request.url.path == "/binding/api/getUserGameRolesByStoken"
         assert request.headers["x-rpc-client_type"] == "2"
         assert request.headers["x-rpc-app_id"] == "ddxf5qt290cg"

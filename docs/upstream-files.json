@@ -24,7 +24,7 @@
       "path": "app/tools/community_activity_provider.py",
       "source": "app/tools/community_activity_provider.py",
       "source_sha256": "40bd765b943d1c9c0e9fb0383f882b2c2d0da7535145fb593140e061fb75eaf8",
-      "standalone_sha256": "33e0c733e32c58e6a7dcc45d8876d32ceb69e8578fc3f3754561f180f6ab26d8",
+      "standalone_sha256": "df87b1a8808d2f5dd61a869b5caf53bb2102c8196b83337a81f99df3719bfd25",
       "synced_source_sha256": "86d3790dac92ffbc198d19d8751d903771461f46ee86616d423518fee11154fa",
       "synced_from": "b834a12358bf1e1d0fc25dc2207a681a228d7263"
     },
@@ -78,7 +78,7 @@
       "path": "app/tools/miyoushe.py",
       "source": "app/tools/miyoushe.py",
       "source_sha256": "79a75e488aadf8d5d5bc1f486b8cfa627470099abba921d3e35f603b631d8955",
-      "standalone_sha256": "5bcdbad11ed2857e36e31ecb9f5967dd6fb4dc97e22c6eb4cbd2a8ba05a36493"
+      "standalone_sha256": "d536a6e4c8e0095c6ac44e3c46f9007bf99d0f7d216af0ad5138e92eab5e4260"
     },
     {
       "path": "app/tools/miyoushe_qr.py",

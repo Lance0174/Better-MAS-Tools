@@ -247,3 +247,29 @@ async def test_direct_exchange_writes_both_generations_and_ltoken(monkeypatch):
         "ltoken": "v2_ltoken",
         "ltoken_v2": "v2_ltoken",
     }
+
+
+@pytest.mark.asyncio
+async def test_derive_rejects_cookie_token_from_another_uid(monkeypatch):
+    """派生接口返回的 uid 与 Cookie 不一致时必须整次失败，不能写回混号凭据。"""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/app/exchange"):
+            return httpx.Response(200, json={"retcode": -1}, request=request)
+        return httpx.Response(
+            200,
+            json={
+                "retcode": 0,
+                "data": {"cookie_token": "v2_other_account", "uid": "200"},
+            },
+            request=request,
+        )
+
+    fixtures.install_transport(monkeypatch, handler)
+
+    with pytest.raises(ValueError) as error:
+        await miyoushe.derive_miyoushe_tokens("v2_stoken", "mid-value", "100")
+
+    assert "UID 与 Cookie 不一致" in str(error.value)
+    assert "v2_other_account" not in str(error.value)
+
