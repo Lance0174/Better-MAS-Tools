@@ -325,10 +325,12 @@ if (!app.requestSingleInstanceLock()) {
     .whenReady()
     .then(start)
     .catch(error => {
-      log(`启动失败：${error instanceof Error ? error.message : '未知错误'}`)
+      const reason = error instanceof Error ? error.message : '未知错误'
+      log(`启动失败：${reason}`)
+      // 数据目录是用户唯一能自救的位置（日志、隔离出来的 state.json），必须写在弹窗里。
       dialog.showErrorBox(
         productName,
-        '程序启动失败。请确认程序目录完整，并查看独立数据目录中的 desktop.log。'
+        `程序启动失败：${reason}\n\n数据目录：${dataDirectory}\n请查看该目录下的 desktop.log 后重试。`
       )
       app.quit()
     })
