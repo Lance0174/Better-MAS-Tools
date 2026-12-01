@@ -5,6 +5,7 @@ import base64
 import json
 import os
 import secrets
+from datetime import datetime
 from pathlib import Path
 from sys import platform as storage_platform
 from tempfile import NamedTemporaryFile
@@ -92,6 +93,16 @@ class StateStorage:
             raise RuntimeError(
                 "配置无法读取或解密，请检查原 Windows 用户或 Linux 加密密钥；原文件已保留"
             ) from None
+
+    def quarantine(self) -> Path | None:
+        """把无法解密的状态文件改名保留，让程序用空配置继续启动。"""
+
+        if not self.path.exists():
+            return None
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        target = self.path.with_name(f"state.json.unreadable-{stamp}")
+        self.path.replace(target)
+        return target
 
     def save(self, state: SavedState) -> None:
         envelope = self._encrypt(state.model_dump_json())

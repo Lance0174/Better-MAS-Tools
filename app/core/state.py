@@ -90,7 +90,17 @@ class CommunityState:
 
     def initialize(self, directory: Path) -> None:
         self.storage = StateStorage(directory)
-        self.data = self.storage.load()
+        try:
+            self.data = self.storage.load()
+        except RuntimeError as error:
+            # 密文可能来自其他 Windows 用户或旧加密密钥，无法自动恢复。保留原件后
+            # 以空配置启动：否则桌面端只会弹出启动失败，用户既看不到数据目录，
+            # 也没有任何入口导出日志或重新配置。
+            quarantined = self.storage.quarantine()
+            logger.opt(exception=error).error(
+                f"配置无法读取，已隔离为 {quarantined}，本次以空配置启动"
+            )
+            self.data = SavedState()
         network.proxy = self.data.settings.Proxy or None
 
     @property
