@@ -76,4 +76,15 @@ async def get_calendar(request: Request, game: WikiCalendarGame) -> WikiCalendar
 )
 async def get_calendar_all(request: Request) -> WikiCalendarAllOut:
     outcomes = await _get_wiki(request).calendar_outcomes_all()
-    return WikiCalendarAllOut(data=[WikiCalendarGameOut(**item.contract()) for item in outcomes])
+    data = [WikiCalendarGameOut(**item.contract()) for item in outcomes]
+    # 有游戏只能给缓存或完全没有数据时整份结果只是部分可用，前端据此提示一次，
+    # 免得用户以为活动日历已经完整。
+    degraded = [item for item in outcomes if item.source in {"stale-cache", "none"}]
+    if not degraded:
+        return WikiCalendarAllOut(data=data)
+    names = "、".join(item.contract()["name"] for item in degraded)
+    return WikiCalendarAllOut(
+        status="partial",
+        message=f"部分游戏数据暂不可用：{names}",
+        data=data,
+    )

@@ -182,7 +182,10 @@ def test_calendar_all_keeps_failures_isolated(client, monkeypatch):
     _patch_network(monkeypatch, routes)
     response = client.get("/api/wiki/calendar-all")
     assert response.status_code == 200
-    groups = {group["game"]: group for group in response.json()["data"]}
+    body = response.json()
+    assert body["status"] == "partial"
+    assert "绝区零" in body["message"]
+    groups = {group["game"]: group for group in body["data"]}
     assert groups["zenless"]["activities"] == []
     assert groups["zenless"]["source"] == "none"
     assert "SRA 暂不可用" in groups["zenless"]["message"]
