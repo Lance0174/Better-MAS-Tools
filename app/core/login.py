@@ -35,7 +35,10 @@ async def check_qr(provider: str, ticket: str, device: str) -> dict[str, object]
     if not isinstance(result, dict):
         raise ValueError("二维码状态响应格式无效")
     if result.get("error") and result.get("status") != "expired":
-        raise ValueError("二维码状态查询失败，请稍后重试")
+        # 工具层已经把「扫码成功但凭据不完整」这类具体原因写在 message/error 里，
+        # 统一改写成「请稍后重试」会让用户永远不知道要重新扫码还是手动粘贴。
+        reason = str(result.get("message") or result.get("error") or "").strip()
+        raise ValueError(reason or "二维码状态查询失败，请稍后重试")
     return result
 
 
