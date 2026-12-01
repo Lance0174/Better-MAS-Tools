@@ -47,6 +47,8 @@ PRERELEASE_ALIASES = {
     "rc": "rc",
 }
 PRERELEASE_SUFFIX = re.compile(r"^([A-Za-z]+)\.?(\d+)$")
+# versionCode 末位给预发布阶段留的基数：alpha 0-32、beta 33-65、rc 66-98，稳定版 99。
+PRERELEASE_STAGE = {"a": 0, "b": 33, "rc": 66}
 PROJECT_NAME = "better-mas-tools"
 
 
@@ -70,17 +72,22 @@ def normalize_pep440(version: str) -> str:
 def android_version_code(version: str) -> int:
     """Android versionCode：主.次.修订 各占一段，末位留给发布阶段。
 
-    稳定版末位为 9；预发布按 beta 序号占 0-8（beta.1 → 0），
-    这样 0.2.0-beta.1 一定小于 0.2.0，用户能从公测版正常升级到正式版。
+    稳定版末位为 99；预发布按「阶段基数 + 序号」占 0-98，阶段基数给
+    alpha/beta/rc 各留 33 个序号。这样同一次发版里 alpha < beta < rc <
+    稳定版，beta.9 < beta.10，也不会出现两个版本算出同一个 versionCode
+    而无法覆盖安装。
     """
     base, separator, suffix = version.partition("-")
     major, minor, patch = (int(part) for part in base.split("."))
-    stage = 9
+    if minor >= 100 or patch >= 100:
+        fail(f"次版本与修订号必须小于 100，否则 versionCode 会冲突：{version}")
+    stage = 99
     if separator:
         match = PRERELEASE_SUFFIX.match(suffix)
-        ordinal = int(match[2]) if match else 1
-        stage = min(max(ordinal - 1, 0), 8)
-    return major * 100000 + minor * 1000 + patch * 10 + stage
+        alias = PRERELEASE_ALIASES.get(suffix.split(".")[0].lower(), "b")
+        ordinal = int(match[2]) if match else 0
+        stage = PRERELEASE_STAGE.get(alias, 33) + min(ordinal, 32)
+    return major * 1000000 + minor * 10000 + patch * 100 + stage
 
 
 def fail(message: str) -> None:
@@ -312,9 +319,14 @@ def cmd_guard(args) -> None:
     problems = []
     version, lines = parse_changelog()
 
+    top = next(line for line in lines if VERSION_LINE.match(line))
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", VERSION_LINE.match(top)[2]):
+        # 顶部仍是（未发布）说明没跑 release：打标签会发一个 CHANGELOG 写着未发布的版本。
+        problems.append(f"CHANGELOG 顶部版本 {version} 仍是（未发布），请先执行 release 写入发布日期")
+
     if args.tag:
         expected = f"v{version}"
-        if args.tag.lstrip("v") != version:
+        if args.tag.removeprefix("v") != version:
             problems.append(
                 f"tag {args.tag} 与 CHANGELOG 顶部版本 {version} 不一致（期望 {expected}）"
             )

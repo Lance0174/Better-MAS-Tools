@@ -85,8 +85,8 @@ def main() -> None:
         raise ValueError("只允许完成本仓成功的标签构建")
     tag = run["head_branch"]
     if not re.fullmatch(r"v\d+\.\d+\.\d+(?:-(?:alpha|beta|rc)\.\d+)?", tag):
-        print("Not a version tag; nothing to publish")
-        return
+        # 静默返回会让工作流显示成功却永远不发布，也没有任何红叉提示。
+        raise ValueError(f"标签 {tag} 不是更新器可识别的版本号，草稿不会发布")
     sha = os.environ["RELEASE_SHA"]
     commit = subprocess.run(
         ["git", "rev-list", "-n", "1", tag],

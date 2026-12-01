@@ -56,7 +56,7 @@ git tag v0.2.0-beta.1 && git push origin v0.2.0-beta.1
 
 - `pyproject.toml` / `uv.lock` 保持 `0.2.0-beta.1`；PEP 440 本身接受这种写法并按 `0.2.0b1` 归一，`uv` 若把 lock 里的版本改写成 `0.2.0b1`，守门校验会按归一形式比较，不会误报。
 - `frontend/package.json`、`app/version.py`、Android `versionName` 用原样字符串（npm 只认 semver 的 `0.2.0-beta.1`）。
-- Android `versionCode` 由脚本换算：`主×100000 + 次×1000 + 修订×10 + 阶段位`，正式版阶段位为 9、公测版为 beta 序号减一（`beta.1` → 0），因此 `0.2.0-beta.1`(2000) 一定小于 `0.2.0`(2009)，装过公测版的用户能正常升级到正式版。
+- Android `versionCode` 由脚本换算：`主×1000000 + 次×10000 + 修订×100 + 阶段位`；稳定版阶段位 99，预发布是「阶段基数 + 序号」（alpha 0-32、beta 33-65、rc 66-98）。因此 `beta.9`(20042) < `beta.10`(20043) < `rc.1`(20067) < `0.2.0`(20099)，公测序号超过个位数、或从公测升级到正式版都不会撞上同一个 versionCode 而覆盖安装失败。
 - CI 检测到版本号带 `-` 时，创建 Release 会加 `--prerelease --latest=false`：公测版不会被标成“最新版本”，正式版发布前 `Latest` 仍指向上一稳定版。
 
 ## 发布签名
