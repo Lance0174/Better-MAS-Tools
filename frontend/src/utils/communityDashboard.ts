@@ -5,7 +5,7 @@ import starrail from '@/assets/community-notes/star-rail-background.webp'
 import zenless from '@/assets/community-notes/zenless-background.webp'
 import type { SignAccountOut } from '@/api'
 import type { ActivitySnapshot } from '@/views/gamesign/useCommunityActivityApi'
-import { getAccountSignSteps } from '@/views/gamesign/signSummary'
+import { getAccountSignSteps, isSignStepCompleted } from '@/views/gamesign/signSummary'
 
 // 中文名称是后端游戏契约；日历使用英文 ID，便笺与签到使用中文名称。
 export const GAME_NAMES: Record<string, string> = {
@@ -71,7 +71,7 @@ export function homeSignRows(
         .filter(step => step.game === game)
         .map((step, index) => {
           const current = Boolean(today) && step.signedAt?.slice(0, 10) === today
-          const success = current && (step.status === '成功' || step.status === '已签到')
+          const success = current && isSignStepCompleted(step.status)
           return {
             key: JSON.stringify([platform, account.account_uid, step.game, index]),
             name: step.account || account.account_alias || '',

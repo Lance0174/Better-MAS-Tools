@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   getAccountSignSteps,
   getSignSummaryState,
+  isSignStepCompleted,
   signRoleIdentity,
   summarizeSignResults,
 } from './signSummary'
@@ -161,5 +162,23 @@ describe('今日签到整体情况', () => {
     )
     expect(counts).toEqual({ success: 0, failed: 0, pending: 2 })
     expect(getSignSummaryState(counts)).toBe('pending')
+  })
+
+  it('平台跳过（云原神不可用）算已完成，不算签到失败', () => {
+    const account = {
+      games: [
+        {
+          game: '原神',
+          status: '跳过',
+          reason: '当前米游社账号无法使用云原神，已跳过',
+          signedAt: '2026-09-11T22:00:00+08:00',
+        },
+      ],
+    }
+    const counts = summarizeSignResults([account], '2026-09-11')
+    expect(counts).toEqual({ success: 1, failed: 0, pending: 0 })
+    expect(getSignSummaryState(counts)).toBe('success')
+    expect(isSignStepCompleted('跳过')).toBe(true)
+    expect(isSignStepCompleted('失败')).toBe(false)
   })
 })

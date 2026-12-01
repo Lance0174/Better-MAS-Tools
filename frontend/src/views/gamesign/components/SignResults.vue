@@ -6,6 +6,7 @@ import type { SignAccountOut } from '@/api'
 import {
   getAccountSignSteps,
   getSignSummaryState,
+  isSignStepCompleted,
   signRoleIdentity,
   summarizeSignResults,
 } from '../signSummary'
@@ -35,7 +36,7 @@ const groups = computed(() =>
           state:
             !props.today || step.signedAt?.slice(0, 10) !== props.today
               ? 'pending'
-              : step.status === '成功' || step.status === '已签到'
+              : isSignStepCompleted(step.status)
                 ? 'success'
                 : 'failed',
         })),

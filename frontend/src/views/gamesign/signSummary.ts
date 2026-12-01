@@ -33,6 +33,18 @@ export function getAccountSignSteps(account: SignAccountOut) {
     )
 }
 
+/** 中文状态是后端协议，不能翻译后比较。
+ *
+ * 「跳过」由云原神等平台在「流程已跑完、只是没东西可签」时给出，后端把它算作已完成
+ * （`app/tools/community_contract.py` 的 `is_community_sign_completed`），
+ * 所以前端也不能把它计入失败，否则概览会显示成什么都没签上。
+ */
+const SIGN_COMPLETED_STATUSES = new Set(['成功', '已签到', '跳过'])
+
+export function isSignStepCompleted(status?: string) {
+  return SIGN_COMPLETED_STATUSES.has(status ?? '')
+}
+
 /** 历史结果缺少时间时视为尚未确认，不能推断成今天成功。 */
 export function summarizeSignResults(accounts: SignAccountOut[], today: string) {
   let success = 0
@@ -44,8 +56,7 @@ export function summarizeSignResults(accounts: SignAccountOut[], today: string) 
     for (const step of steps) {
       if (!today || step.signedAt?.slice(0, 10) !== today) {
         pending++
-      } else if (step.status === '成功' || step.status === '已签到') {
-        // 中文状态是后端协议，不能翻译后比较。
+      } else if (isSignStepCompleted(step.status)) {
         success++
       } else {
         failed++
