@@ -2,7 +2,7 @@
   "openapi": "3.1.0",
   "info": {
     "title": "更好的MAS工具包",
-    "version": "0.3.0-beta.1"
+    "version": "0.3.0"
   },
   "paths": {
     "/api/session": {
