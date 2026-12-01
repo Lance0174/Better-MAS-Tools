@@ -3,6 +3,7 @@ package io.github.lance0174.bmat
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -49,6 +50,12 @@ class NativeMainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        val process = application as BmatApplication
+        process.activityCreations += 1
+        val uptime = (SystemClock.elapsedRealtime() - process.processStartedAt) / 1000
+        process.diagnostics.write(
+            "界面创建第 ${process.activityCreations} 次，保存状态=${if (savedInstanceState != null) "有" else "无"}，进程已运行 ${uptime}s"
+        )
         updater = UpdateInstaller(this)
         setContent { NativeApp(this, engine) }
     }

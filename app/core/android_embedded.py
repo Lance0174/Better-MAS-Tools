@@ -16,6 +16,7 @@ class EmbeddedAndroid:
     def __init__(self, native):
         self.native = native
         self.runtime = AndroidRuntime(self._call, embedded=True)
+        self._resident = False
         self.loop = None
         self.stop = None
         self.boot: Future | None = None
@@ -29,11 +30,18 @@ class EmbeddedAndroid:
             if self.boot is not None and self.boot.done() and self.boot.exception() is not None:
                 self.boot = None
                 self.runtime = AndroidRuntime(self._call, embedded=True)
+                self.runtime.resident = self._resident
             if self.boot is None:
                 self.boot = Future()
                 Thread(target=self._serve, args=(self.boot,), daemon=True).start()
             boot = self.boot
         return boot.result(timeout=45)
+
+    def resident(self, value: bool) -> str:
+        """原生设置里的“后台常驻”开关：开启后进程在后台也按定时补签。"""
+        self._resident = bool(value)
+        self.runtime.resident = self._resident
+        return "{}"
 
     def _serve(self, boot: Future) -> None:
         try:
@@ -55,6 +63,8 @@ class EmbeddedAndroid:
             if envelope["status"] != 200:
                 raise RuntimeError("无法读取手机设置")
             boot.set_result(envelope["body"])
+            # 常驻模式由原生设置控制：循环常驻，开关只切换策略，不需要重启引擎。
+            asyncio.create_task(self.runtime.resident_loop())
             await self.stop.wait()
         finally:
             await self.runtime.close()

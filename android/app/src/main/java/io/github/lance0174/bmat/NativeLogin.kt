@@ -17,6 +17,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -49,16 +50,41 @@ private fun QrLogin(ui: NativeUi, community: Community, account: String, close: 
     var image by remember { mutableStateOf<Bitmap?>(null) }
     var issue by remember { mutableStateOf("") }
     val base = "/api/login/${community.route}/qr"
+    val label = stringResource(community.label)
+    // 扫码要切去米游社客户端，多数人还会把手机放下：等待期间保持亮屏，并把进程提到前台，
+    // 否则锁屏或切后台后会被系统回收，回来时页面重建、扫码结果直接丢失。
+    val view = LocalView.current
+    DisposableEffect(view) {
+        view.keepScreenOn = true
+        BackgroundGuard.enter(ui.activity, ui.activity.getString(R.string.guard_qr, label))
+        onDispose {
+            view.keepScreenOn = false
+            BackgroundGuard.leave(ui.activity)
+        }
+    }
 
     LaunchedEffect(generation) {
         stage = QrStage.Creating
         image = null
         issue = ""
         attempt {
-            val session = ui.engine.request("$base/create", "POST")
-            val ticket = session.getString("ticket")
-            val device = session.getString("device")
-            image = withContext(Dispatchers.Default) { qrBitmap(session.getString("qr_url")) }
+            // 进程真被系统杀掉时，重新打开面板可以接着轮询同一张二维码，不用再扫一次。
+            val pending = if (generation == 0) LoginTicket.load(ui.activity, community.route) else null
+            val ticket: String
+            val device: String
+            if (pending != null) {
+                ticket = pending.ticket
+                device = pending.device
+                image = withContext(Dispatchers.Default) { qrBitmap(pending.qrUrl) }
+                ui.engine.diagnostics.write("继续上次未完成的扫码会话：${community.route}")
+            } else {
+                val session = ui.engine.request("$base/create", "POST")
+                ticket = session.getString("ticket")
+                device = session.getString("device")
+                val qrUrl = session.getString("qr_url")
+                LoginTicket.save(ui.activity, community.route, ticket, device, qrUrl)
+                image = withContext(Dispatchers.Default) { qrBitmap(qrUrl) }
+            }
             stage = QrStage.Waiting
             val deadline = SystemClock.elapsedRealtime() + 180_000
             while (SystemClock.elapsedRealtime() < deadline) {
@@ -81,7 +107,9 @@ private fun QrLogin(ui: NativeUi, community: Community, account: String, close: 
                         if (confirmed.isBlank()) throw LocalRequestError(ui.activity.getString(R.string.login_qr_missing))
                         stage = QrStage.Saving
                         ui.engine.request("$base/save", "POST", json("account_uid" to account, field to confirmed))
+                        LoginTicket.clear(ui.activity)
                         stage = QrStage.Saved
+                        ui.engine.diagnostics.write("扫码凭据已保存：${community.route}")
                         saved()
                         return@attempt
                     }
@@ -89,14 +117,15 @@ private fun QrLogin(ui: NativeUi, community: Community, account: String, close: 
                     else -> throw LocalRequestError(result.optString("message"))
                 }
             }
+            LoginTicket.clear(ui.activity)
             stage = QrStage.Expired
         }.onFailure {
+            LoginTicket.clear(ui.activity)
             stage = QrStage.Error
             issue = (it as? LocalRequestError)?.reason.orEmpty()
         }
     }
 
-    val label = stringResource(community.label)
     Sheet(stringResource(R.string.account_bind_title, label), { if (stage != QrStage.Saving) close() }) {
         image?.let {
             Image(it.asImageBitmap(), stringResource(R.string.login_qr_open, label),

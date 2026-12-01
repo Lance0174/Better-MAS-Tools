@@ -6,4 +6,17 @@
     <string name="diagnostics_export">导出日志</string>
     <string name="diagnostics_empty">暂无诊断记录</string>
     <string name="diagnostics_unavailable">诊断文件读取失败（%1$s）</string>
+    <string name="guard_channel">后台任务</string>
+    <string name="guard_channel_desc">扫码登录、签到等需要等待的任务运行期间保持进程存活</string>
+    <string name="guard_qr">正在等待扫码登录：%1$s</string>
+    <string name="guard_sign">正在执行签到…</string>
+    <string name="guard_default">任务进行中，保持后台运行</string>
+    <string name="guard_resident">后台常驻中，账号与签到不会被清理</string>
+    <string name="setting_background">后台运行</string>
+    <string name="setting_background_resident">后台常驻</string>
+    <string name="setting_background_hint">常驻一条通知；开启后切到后台不会被清理，到点自动签到照常执行</string>
+    <string name="setting_battery">忽略电池优化</string>
+    <string name="setting_battery_ignored">已忽略</string>
+    <string name="setting_battery_pending">未忽略，点此设置</string>
+    <string name="guard_permission_notice">通知权限被拒绝，扫码期间仍会保持后台运行，但不会有通知提示</string>
 </resources>

@@ -1,6 +1,11 @@
 package io.github.lance0174.bmat
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
@@ -26,6 +31,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -114,6 +120,16 @@ internal class NativeUi(val activity: NativeMainActivity, val engine: EmbeddedEn
         if (stack.size > 1) stack.removeAt(stack.lastIndex) else main(Page.Home)
     }
 
+    val pages: List<Page> get() = stack
+
+    /** 进程重建后恢复页面栈；编辑页依赖内存中的账号对象，无法还原，退回上一页。 */
+    fun restore(restored: List<Page>) {
+        val target = restored.filter { it != Page.EditAccount }
+        if (target.isEmpty() || target == stack) return
+        stack.clear()
+        stack.addAll(target)
+    }
+
     fun fail(error: Throwable) {
         message = (error as? LocalRequestError)?.reason?.takeIf { it.isNotBlank() }
             ?: activity.getString(R.string.operation_error)
@@ -146,8 +162,31 @@ private val navigationIcons = navPaths.mapIndexed { index, path ->
 @Composable
 internal fun NativeApp(activity: NativeMainActivity, engine: EmbeddedEngine) {
     val scope = rememberCoroutineScope()
-    val ui = remember { NativeUi(activity, engine, scope) }
+    // 进程被系统回收后重建时，Android 会带回过 Activity 的保存状态；把页面栈一起带回，
+    // 免得冷启动后一律弹回首页，看起来像“扫码完 App 自己刷新了”。
+    val restoredPages = rememberSaveable { mutableStateOf("") }
+    val ui = remember {
+        NativeUi(activity, engine, scope).apply {
+            restore(restoredPages.value.split(',').mapNotNull { name -> Page.entries.firstOrNull { it.name == name } })
+        }
+    }
+    SideEffect { restoredPages.value = ui.pages.joinToString(",") { it.name } }
+    // 安卓 13 起前台服务的通知需要用户授权；没授权服务照样能跑，只是看不到通知。
+    val notificationPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(Unit) {
+        BackgroundGuard.channel(activity)
+        // 用户开过“后台常驻”就按偏好恢复，打开 App 即生效。
+        BackgroundGuard.setResident(activity, NativePrefs.resident(activity), persist = false)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            activity.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
     val startup by engine.startup.collectAsState()
+    LaunchedEffect(startup) {
+        if (startup is StartupState.Ready) engine.setResident(NativePrefs.resident(activity))
+    }
     val settings by engine.settings.collectAsState()
     val systemDark = isSystemInDarkTheme()
     val dark = when (settings.optString("Theme")) { "dark" -> true; "light" -> false; else -> systemDark }

@@ -31,6 +31,7 @@ class AndroidRuntime:
     def __init__(self, call: NativeCall, *, embedded: bool = False):
         self.call = call
         self.embedded = embedded
+        self.resident = False
         self.client: httpx.AsyncClient | None = None
         self.startup_task: asyncio.Task | None = None
         self.requests: dict[str, asyncio.Task] = {}
@@ -127,6 +128,33 @@ class AndroidRuntime:
             logger.exception("打开应用时签到未完成，可在签到页查看结果并手动重试")
         finally:
             self.startup_running = False
+
+    async def resident_loop(self) -> None:
+        """后台常驻时到点补签：进程被前台服务保活，不必等用户重新打开 App。"""
+        while True:
+            await asyncio.sleep(60)
+            if not self.resident or self.startup_running:
+                continue
+            if runtime.sign_running or runtime.activity_running:
+                continue
+            now = datetime.now(tz=UTC8)
+            settings = state.data.settings
+            if not (
+                settings.Enabled
+                and settings.ScheduledRun
+                and now.strftime("%H:%M") >= settings.ScheduledTime
+            ):
+                continue
+            if state.data.lastScheduledDate == now.strftime("%Y-%m-%d"):
+                continue
+            if not any(
+                has_community_credentials(account)
+                and account.get("GameSignAccount", "Enabled")
+                for account in state.accounts.values()
+            ):
+                continue
+            # 复用打开应用时的签到入口：日期先落盘，闪退或重复触发都不会重复访问上游。
+            await self.sign_on_open()
 
     async def request(self, serialized: str) -> str:
         payload = json.loads(serialized)

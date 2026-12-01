@@ -235,7 +235,7 @@ internal fun EditAccountScreen(ui: NativeUi) {
         current = null
         manual = null
         roles.clear()
-        scope.launch { ui.reloadAccountData() }
+        scope.launch { attempt { ui.reloadAccountData() }.onFailure(ui::fail) }
     }
     current?.let { platform ->
         CommunityLogin(ui, platform, uid, close = { current = null },

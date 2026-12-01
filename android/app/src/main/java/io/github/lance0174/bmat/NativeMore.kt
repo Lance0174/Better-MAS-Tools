@@ -74,6 +74,26 @@ internal fun SettingsScreen(ui: NativeUi) {
             if (schedule) Preference(stringResource(R.string.setting_schedule_time), value = scheduledTime) { time = scheduledTime }
             Preference(stringResource(R.string.settings_captcha_mode), value = stringResource(R.string.settings_captcha_manual))
         }
+        Section(stringResource(R.string.setting_background))
+        Panel {
+            var resident by remember { mutableStateOf(NativePrefs.resident(ui.activity)) }
+            Toggle(R.string.setting_background_resident, resident, stringResource(R.string.setting_background_hint)) { on ->
+                resident = on
+                BackgroundGuard.setResident(ui.activity, on)
+                ui.engine.setResident(on)
+            }
+            var exempt by remember { mutableStateOf(batteryOptimizationIgnored(ui.activity)) }
+            LaunchedEffect(Unit) {
+                while (true) {
+                    exempt = batteryOptimizationIgnored(ui.activity)
+                    delay(2_000)
+                }
+            }
+            Preference(stringResource(R.string.setting_battery),
+                value = stringResource(if (exempt) R.string.setting_battery_ignored else R.string.setting_battery_pending)) {
+                if (!exempt && !requestBatteryExemption(ui.activity)) ui.fail(IllegalStateException("无法打开电池优化设置"))
+            }
+        }
     }
     time?.let { value ->
         Sheet(stringResource(R.string.setting_schedule_time), { time = null }, footer = {

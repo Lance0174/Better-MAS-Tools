@@ -73,10 +73,15 @@ internal fun SignScreen(ui: NativeUi) {
         Action(if (running) R.string.sign_executing else R.string.sign_now, Modifier.fillMaxWidth(), enabled = !running && enabled) {
             signing = true
             ui.scope.launch {
+                // 签到要跑十几个平台，几十秒到几分钟；期间切走 App 也不能被系统回收。
+                BackgroundGuard.enter(ui.activity, ui.activity.getString(R.string.guard_sign))
                 try {
                     attempt { ui.engine.request("/api/sign", "POST") }.onFailure(ui::fail)
                     refresh()
-                } finally { signing = false }
+                } finally {
+                    BackgroundGuard.leave(ui.activity)
+                    signing = false
+                }
             }
         }
         if (!enabled) Panel { Preference(stringResource(R.string.sign_disabled)) { ui.open(Page.Settings) } }

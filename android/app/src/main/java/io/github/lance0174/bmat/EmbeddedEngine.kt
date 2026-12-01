@@ -85,6 +85,12 @@ class EmbeddedEngine internal constructor(context: Context, private val network:
         control.execute { runCatching { python?.callAttr("foreground") } }
     }
 
+    /** 把“后台常驻”开关同步给内嵌 Python：开启后进程在后台也按定时补签。 */
+    fun setResident(on: Boolean) {
+        if (mutableStartup.value !is StartupState.Ready) return
+        control.execute { runCatching { python?.callAttr("resident", on) } }
+    }
+
     suspend fun request(path: String, method: String = "GET", body: JSONObject? = null): JSONObject {
         check(path.startsWith("/api/"))
         val id = UUID.randomUUID().toString()
