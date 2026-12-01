@@ -10,6 +10,7 @@ from app.tools.community_activity_transport import CommunityActivityTransportErr
 from app.tools.community_credentials import validate_community_credential
 from app.tools.community_sign_provider import (
     COMMUNITY_TOKEN_FIELDS,
+    get_community_sign_providers,
     get_community_token_field,
 )
 
@@ -33,7 +34,7 @@ async def discover_roles(
 
 
 async def update_account(uid: str, fields: dict[str, object]) -> None:
-    state.require_account(uid)
+    account = state.require_account(uid)
     if fields.get("MiyousheToken"):
         # 临时票据无论来自扫码还是手动粘贴，都不能进入持久化凭据。
         original = str(fields["MiyousheToken"])
@@ -49,8 +50,19 @@ async def update_account(uid: str, fields: dict[str, object]) -> None:
         if field in fields:
             fields[field] = str(fields[field] or "").strip()
     for field in COMMUNITY_TOKEN_FIELDS:
-        if field in fields and fields[field]:
-            result = validate_community_credential(field, fields[field])
-            if not result.locally_valid:
-                raise ValueError("凭据格式不完整，请检查内容或使用内置登录")
+        value = fields.get(field)
+        # 账号编辑器会把整份草稿回传，未改动的历史凭据不应重新校验：
+        # 校验规则收紧后，用户连改个名字都会被旧凭据拦下来，且看不出是哪个平台。
+        if not value or value == getattr(account, field, ""):
+            continue
+        if not validate_community_credential(field, value).locally_valid:
+            platform = next(
+                (
+                    item.log_name
+                    for item in get_community_sign_providers()
+                    if item.token_field == field
+                ),
+                "社区",
+            )
+            raise ValueError(f"{platform}凭据格式不完整，请检查内容或使用内置登录")
     await state.update_account(uid, fields)
