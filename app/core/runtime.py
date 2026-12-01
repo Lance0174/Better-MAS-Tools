@@ -29,6 +29,10 @@ class CommunityRuntime:
             )
 
     async def sign(self, *, force: bool) -> None:
+        # 手动签到在没有任何账号时直接给出可执行提示，避免前端弹“签到执行完成”却没有结果。
+        # 自动签到保持静默，否则空配置的定时任务每天早上都会记一条异常。
+        if force and not state.accounts:
+            raise ValueError("还没有添加账号，请先在账号管理里添加并登录")
         async with community_sign_flow():
             self.sign_running = True
             try:

@@ -431,3 +431,31 @@ def test_heybox_operations_are_declared(tmp_path: Path):
     parameters = {item["name"]: item for item in revoke["parameters"]}
     assert parameters["playerUid"]["required"] is True
     assert parameters["game"]["required"] is False
+
+
+def test_manual_sign_without_accounts_returns_actionable_error(client: TestClient):
+    """空账号时手动签到要给可执行提示，而不是“签到执行完成”。"""
+
+    response = client.post("/api/sign")
+
+    assert response.status_code == 400
+    assert "还没有添加账号" in response.json()["message"]
+
+
+def test_manual_sign_without_credentials_is_not_reported_as_success(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+):
+    """账号存在但没有任何平台凭据时不会产生今天的结果，文案不能报成功。"""
+
+    from app.core.runtime import runtime
+
+    client.post("/api/accounts", json={"Name": "空凭据账号"})
+
+    async def noop_sign(*, force: bool) -> None:
+        return None
+
+    monkeypatch.setattr(runtime, "sign", noop_sign)
+    response = client.post("/api/sign")
+
+    assert response.status_code == 200
+    assert "没有可签到的平台" in response.json()["message"]

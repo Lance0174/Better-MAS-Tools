@@ -167,6 +167,16 @@ async def get_status() -> StatusOut:
 @router.post("/sign", response_model=OutBase, operation_id="manualSign")
 async def manual_sign() -> OutBase:
     await runtime.sign(force=True)
+    # 账号存在但都没有可用凭据时不会产生今天的结果，不能回“签到执行完成”让用户以为签过了。
+    today = datetime.now(tz=UTC8).strftime("%Y-%m-%d")
+    signed_today = any(
+        str(game.get("signedAt") or "").startswith(today)
+        for accounts in state.sign_results().values()
+        for account in accounts
+        for game in account.get("games") or []
+    )
+    if not signed_today:
+        return OutBase(message="没有可签到的平台，请先在账号管理里登录各平台账号")
     return OutBase(message="签到执行完成，请查看各游戏结果")
 
 
