@@ -34,7 +34,38 @@ class Diagnostics:
 
     def snapshot(self) -> list[LogEntryInfo]:
         with self.lock:
+            if not self.entries:
+                self._restore_from_file()
             return list(self.entries)
+
+    def _restore_from_file(self) -> None:
+        """重启后内存队列为空时用本机日志回填，否则日志页会一直是空白。"""
+        path = self.directory / "community.log" if self.directory else None
+        if not path or not path.is_file():
+            return
+        try:
+            with path.open("rb") as file:
+                size = path.stat().st_size
+                file.seek(max(0, size - 4_000_000))
+                content = file.read().decode("utf-8", errors="replace")
+        except OSError:
+            return
+        for line in content.splitlines()[-self.capacity :]:
+            parts = line.split(" | ", 4)
+            if len(parts) != 5:
+                continue
+            time, level, module, request_id, message = parts
+            self.sequence += 1
+            self.entries.append(
+                LogEntryInfo(
+                    id=self.sequence,
+                    time=time.strip(),
+                    level=level.strip(),
+                    module=module,
+                    requestId=request_id,
+                    message=message,
+                )
+            )
 
     def export(self) -> str:
         path = self.directory / "community.log" if self.directory else None
