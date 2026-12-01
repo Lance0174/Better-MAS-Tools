@@ -82,12 +82,12 @@ npx wrangler deploy --dry-run
 
 本地浏览器访问Wrangler输出的环回地址；需要将本地浏览器Origin与认证配置匹配时，可经本地HTTPS反向代理访问`COMMUNITY_PUBLIC_ORIGIN`。HTTP工具模拟可使用配置的Origin验证认证，但不代表已完成浏览器/HTTPS部署验收。
 
-正式发布由部署者自行执行：在`wrangler.jsonc`的`vars`填写自己的`COMMUNITY_PUBLIC_ORIGIN`，再输入两个密钥：
+正式发布由部署者自行执行：用`--var COMMUNITY_PUBLIC_ORIGIN`把自己的HTTPS来源传给Worker（`wrangler.jsonc`不带`vars`块，工作流与本地都用`--var`注入，不改写配置），再输入两个密钥：
 
 ```bash
 npx wrangler secret put COMMUNITY_ACCESS_PASSWORD
 npx wrangler secret put COMMUNITY_ENCRYPTION_KEY
-npm run deploy
+npx wrangler deploy --var COMMUNITY_PUBLIC_ORIGIN:https://community.example.com
 ```
 
 本轮开发未执行上述发布命令。上线前自行核对Cloudflare当时的Python Workers、Durable Object、CPU、内存、子请求与套餐限制，不保证免费套餐可运行全部任务。
