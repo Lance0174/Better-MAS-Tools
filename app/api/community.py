@@ -128,7 +128,7 @@ async def _online_state(field: str, value: str) -> str:
         return probe_state
 
 
-async def _public_account(uid: str, data: AccountData, probe: bool = True) -> AccountOut:
+async def _public_account(uid: str, data: AccountData, probe: bool = False) -> AccountOut:
     """对外只保留「是否绑定」，皎皎角凭据本身不回传。
 
     probe=False 时只读在线状态缓存，不发起网络请求；未缓存过的凭据先返回
@@ -160,9 +160,19 @@ async def _public_account(uid: str, data: AccountData, probe: bool = True) -> Ac
 
 
 @router.get("/accounts", response_model=AccountsOut, operation_id="listAccounts")
-async def list_accounts(probe: bool = True) -> AccountsOut:
+async def list_accounts(probe: bool = False) -> AccountsOut:
+    """账号列表默认只返回本地状态，在线探测必须显式 probe=1。
+
+    签到或便笺执行期间禁止探测：同一账号的上游请求并发会触发风控，
+    也可能和正在进行的换票/签到互相打断。
+    """
+
+    allow_probe = probe and not (runtime.sign_running or runtime.activity_running)
     data = await asyncio.gather(
-        *(_public_account(uid, item, probe=probe) for uid, item in state.data.accounts.items())
+        *(
+            _public_account(uid, item, probe=allow_probe)
+            for uid, item in state.data.accounts.items()
+        )
     )
     return AccountsOut(data=list(data))
 
@@ -171,7 +181,9 @@ async def list_accounts(probe: bool = True) -> AccountsOut:
 async def create_account(body: AccountCreateIn) -> AccountCreateOut:
     runtime.require_idle()
     uid = await state.create_account(body.Name, enabled=body.Enabled)
-    return AccountCreateOut(data=await _public_account(uid, state.require_account(uid)))
+    return AccountCreateOut(
+        data=await _public_account(uid, state.require_account(uid), probe=False)
+    )
 
 
 @router.post(

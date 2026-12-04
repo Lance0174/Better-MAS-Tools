@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.padding
@@ -476,7 +477,7 @@ internal fun CenterSheet(title: String, close: () -> Unit, footer: (@Composable 
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val focus = LocalFocusManager.current
         val keyboard = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-        Box(Modifier.fillMaxSize().padding(horizontal = 24.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize().imePadding().padding(horizontal = 24.dp), contentAlignment = Alignment.Center) {
             Box(Modifier.fillMaxSize().clickable {
                 if (keyboard) focus.clearFocus() else close()
             })

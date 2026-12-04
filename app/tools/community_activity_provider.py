@@ -1170,6 +1170,15 @@ class CommunityActivityProvider:
                 game=game,
                 cookies=device_cookies,
             )
+            # getFp 期间凭据可能已经换票；登记前重新读取最新 cookies，
+            # 避免把旧 token 带到 registerDevice，导致刚换到的凭据仍被风控。
+            async with self._state_lock:
+                cookies = dict(self._miyoushe_cookies or {})
+                device_id = self._device_id
+            device_cookies = _miyoushe_request_cookies(
+                cookies,
+                require_v2_stoken=True,
+            )
             await self._register_device(
                 client,
                 device_id=device_id,
@@ -1221,6 +1230,7 @@ class CommunityActivityProvider:
         seed_id: str = "",
         cookies: Mapping[str, str] | None = None,
     ) -> str:
+        await self._wait_miyoushe_request()
         user_agent = (
             _MIYOUSHE_ZZZ_USER_AGENT
             if game == "绝区零"
@@ -1261,6 +1271,7 @@ class CommunityActivityProvider:
         cookies: Mapping[str, str],
         game: str = "",
     ) -> None:
+        await self._wait_miyoushe_request()
         is_zzz = game == "绝区零"
         app_version = "2.73.1" if is_zzz else "2.99.1"
         base_data = {

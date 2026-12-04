@@ -100,7 +100,7 @@ internal class NativeUi(val activity: NativeMainActivity, val engine: EmbeddedEn
     val page: Page get() = stack.last()
     val canBack get() = stack.size > 1 || page != Page.Home
     var selectedAccount by mutableStateOf<JSONObject?>(null)
-    var accountDelete by mutableStateOf(false)
+    var accountDeleteUid by mutableStateOf<String?>(null)
     var noteGame by mutableStateOf("")
     val noteSelections = mutableStateMapOf<String, String>()
     var noteOrder by mutableStateOf<List<String>>(emptyList())
@@ -463,7 +463,9 @@ private fun ScreenTitle(ui: NativeUi) {
         }
         if (page == Page.Home) FlatAction(R.string.app_accounts) { ui.open(Page.Accounts) }
         if (page == Page.EditAccount && ui.selectedAccount != null) {
-            FlatAction(R.string.account_delete, color = Color(0xFFFF3B30)) { ui.accountDelete = true }
+            FlatAction(R.string.account_delete, color = Color(0xFFFF3B30)) {
+                ui.accountDeleteUid = ui.selectedAccount?.optString("uid")
+            }
         }
         if (page == Page.Notes && ui.noteOrderAvail) {
             Box(Modifier.size(40.dp).offset(y = 2.dp).clip(RoundedCornerShape(50))

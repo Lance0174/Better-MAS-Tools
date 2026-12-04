@@ -203,15 +203,16 @@ internal fun EditAccountScreen(ui: NativeUi) {
     fun manage(path: String, body: JSONObject, after: () -> Unit) {
         if (busy) return
         busy = true
-        ui.accountDelete = false
+        ui.accountDeleteUid = null
         scope.launch {
             try {
-                attempt {
+                val result = attempt {
                     ui.engine.request("/api/accounts/$path", "POST", body)
                     ui.reloadAccountData()
-                }.onFailure(ui::fail)
+                }
+                result.onFailure(ui::fail)
+                if (result.isSuccess) after()
             } finally { busy = false }
-            after()
         }
     }
 
@@ -357,9 +358,9 @@ internal fun EditAccountScreen(ui: NativeUi) {
     }
     if (discard) ConfirmSheet(stringResource(R.string.account_discard), stringResource(R.string.account_discard_detail),
         R.string.discard, close = { discard = false }, accept = { discard = false; ui.back() }, danger = true)
-    if (ui.accountDelete) ConfirmSheet(stringResource(R.string.account_delete),
+    if (ui.accountDeleteUid == uid) ConfirmSheet(stringResource(R.string.account_delete),
         stringResource(R.string.account_delete_detail, account.accountName()),
-        R.string.delete, close = { ui.accountDelete = false }, danger = true,
+        R.string.delete, close = { ui.accountDeleteUid = null }, danger = true,
         accept = { manage("delete", json("accountId" to uid)) { ui.selectedAccount = null; ui.back() } })
 
     fun boundChanged() {

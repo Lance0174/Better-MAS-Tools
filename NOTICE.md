@@ -70,7 +70,7 @@ Cloudflare 集成使用官方 workers-py/runtime SDK；实现核对 workers-py `
 
 ## Android 本地运行时
 
-Android 通过 Chaquopy 17.2.0（MIT）嵌入 CPython（PSF License）。ZXing 3.5.3（Apache-2.0）生成登录二维码。Pydantic Core 的 Android wheel 由 strainhzj/android-wheels 提供，使用 Pydantic 的 MIT 许可。两种 ABI 的 wheel 在构建前核对 SHA-256，Python 依赖保留 wheel 的许可文件。旧版运行时的 MPL-2.0 文本留存于 `docs/licenses/Pyodide.txt`。 [Chaquopy](https://github.com/chaquo/chaquopy) · [MIT 许可](docs/licenses/Chaquopy.txt) · [CPython 许可](https://docs.python.org/3.12/license.html) · [ZXing](https://github.com/zxing/zxing) · [Android wheels](https://github.com/strainhzj/android-wheels)
+Android 通过 Chaquopy 17.2.0（MIT）嵌入 CPython（PSF License）。ZXing 3.5.3（Apache-2.0）生成登录二维码。Pydantic Core 的 Android wheel 由 strainhzj/android-wheels 提供，使用 Pydantic 的 MIT 许可。本地滑块使用 NumPy 1.26.2（BSD-3-Clause，[全文](docs/licenses/numpy.txt)）和 Pillow 11.0.0（HPND，[全文](docs/licenses/pillow.txt)）。两种 ABI 的 wheel 在构建前核对 SHA-256，Python 依赖保留 wheel 的许可文件。旧版运行时的 MPL-2.0 文本留存于 `docs/licenses/Pyodide.txt`。 [Chaquopy](https://github.com/chaquo/chaquopy) · [MIT 许可](docs/licenses/Chaquopy.txt) · [CPython 许可](https://docs.python.org/3.12/license.html) · [ZXing](https://github.com/zxing/zxing) · [Android wheels](https://github.com/strainhzj/android-wheels)
 ## 界面组件与设计参考
 
 Android 页面使用 Miuix 0.5.1（Copyright 2025, miuix-kotlin-multiplatform contributors）、Jetpack Compose、AndroidX Activity Compose 和 Kotlin 运行库，均采用 Apache-2.0。许可证全文随 APK 的 `licenses/Miuix.txt` 分发。Vue 3 与 Ant Design Vue 4 页面沿用 Miuix 的设计参考。 [Miuix 源码](https://github.com/compose-miuix-ui/miuix/tree/v0.5.1) · [Apache-2.0 全文](docs/licenses/Miuix.txt) · [组件映射](docs/UI-STANDARDS.md)
