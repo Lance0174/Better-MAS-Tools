@@ -12,19 +12,19 @@
       "path": "app/tools/cloud_genshin.py",
       "source": "app/tools/cloud_genshin.py",
       "source_sha256": "f3b6a0b11dabb92a776ff173f6abcdbf15e6cee451d9395c87907361c29aa43e",
-      "standalone_sha256": "4eaa9ff28818dda2cfe57eb9c9a10abe23d0dc555fdc517bc7a9c038038803cb"
+      "standalone_sha256": "4c058b4b48d813965303c14573ad4a11239ca93d14080e823a6321b08d798c6e"
     },
     {
       "path": "app/tools/community_activity_parser.py",
       "source": "app/tools/community_activity_parser.py",
       "source_sha256": "7c971fe72800a7e16991bfba996a697af4674fc86a6d47822eeb9c1feb63b667",
-      "standalone_sha256": "c748329baf3eaaac6db2c712ec05f2753c57d8759b72d61b06416153c9d07026"
+      "standalone_sha256": "9d10c8d8bbc30b7527f1692d6d9a989935d182d5bdd1d8575645bcaeee7aff0f"
     },
     {
       "path": "app/tools/community_activity_provider.py",
       "source": "app/tools/community_activity_provider.py",
       "source_sha256": "40bd765b943d1c9c0e9fb0383f882b2c2d0da7535145fb593140e061fb75eaf8",
-      "standalone_sha256": "df87b1a8808d2f5dd61a869b5caf53bb2102c8196b83337a81f99df3719bfd25",
+      "standalone_sha256": "80de001265038d03a1e0054ecfd227885a2dd149a2fccf471617ec9b81e33472",
       "synced_source_sha256": "86d3790dac92ffbc198d19d8751d903771461f46ee86616d423518fee11154fa",
       "synced_from": "b834a12358bf1e1d0fc25dc2207a681a228d7263"
     },
@@ -72,13 +72,13 @@
       "path": "app/tools/kuro.py",
       "source": "app/tools/kuro.py",
       "source_sha256": "332b582bc269fde4d60a987ea16ddfb1ef6b5386e301c09e260566eecf4970fc",
-      "standalone_sha256": "1506253af74bcda626648a6dfdfa7a6d3df69c58ab95e08cbd5a8e369f25e7fc"
+      "standalone_sha256": "a9b90b108f9eb1809d25b703e703eb54ca1f1e20d1f7fcae1ef87912d52ecbe5"
     },
     {
       "path": "app/tools/miyoushe.py",
       "source": "app/tools/miyoushe.py",
       "source_sha256": "79a75e488aadf8d5d5bc1f486b8cfa627470099abba921d3e35f603b631d8955",
-      "standalone_sha256": "d536a6e4c8e0095c6ac44e3c46f9007bf99d0f7d216af0ad5138e92eab5e4260"
+      "standalone_sha256": "f81a04a747be4b4ef488965a8aa0268ee375c39d79f748e3ccc0064e248022d6"
     },
     {
       "path": "app/tools/miyoushe_qr.py",
@@ -90,7 +90,7 @@
       "path": "app/tools/skland.py",
       "source": "app/tools/skland.py",
       "source_sha256": "9a6400579134a1247fe6b690dcaeab5251519d43103d02411e3a0ffb0a0fe137",
-      "standalone_sha256": "6a819aaf3fd5687441350e9cf9209b067da6d2b82fb2f93d41fcec64fcd92cfe",
+      "standalone_sha256": "e112ce675373d9a9571b7575d35f7a5b22cf62ffa26d58c98c560663dd5ea317",
       "synced_source_sha256": "ade78966347b962f9fb98ddc32688f5883cdf17b927a32ced3e0913c8840b6d7",
       "synced_from": "b834a12358bf1e1d0fc25dc2207a681a228d7263"
     },
@@ -98,7 +98,7 @@
       "path": "app/tools/taygedo.py",
       "source": "app/tools/taygedo.py",
       "source_sha256": "c031dd3100ac85e0139f16c19d5a3dd8ac4046e4973c7cd353afa9e4dee40f48",
-      "standalone_sha256": "e1d3987b9a4d69b4d914a2b75e37ffd94e749fe0e32279b49758d4a69f06c60a"
+      "standalone_sha256": "dd121a708d5ee14b7e5835b3facf9f61c5097153543a44477cb2497666c357b7"
     },
     {
       "path": "app/core/community_sign.py",
@@ -110,7 +110,7 @@
       "path": "app/core/community_activity.py",
       "source": "app/core/community_activity.py",
       "source_sha256": "d64ee2ae1a4f007a444bdc20fec4e943304be5279a61aa8b93ae64d8462459d8",
-      "standalone_sha256": "72bf1f2abb08930d8db664c5181037657425d7205fc4b02ca63c5e208d1397b4"
+      "standalone_sha256": "d9a20a1fc15cf62f4a3d6cf351bca2cf0e3326e16d95761a04afdbeabcda969a"
     },
     {
       "path": "app/core/community_scheduler.py",
@@ -190,7 +190,7 @@
       "source": "app/models/schema.py",
       "extraction": "copyright header and community-only schema definitions, then independent contracts",
       "source_sha256": "b1f460335976f4fed7488b8e069a74b0e64405e051ccf604f363dd56140c8f70",
-      "standalone_sha256": "541a0a646636bb8cc0386ccf4ade7933008a6737be03ec6a7c7f40408e036f64"
+      "standalone_sha256": "79ef704ecd2137d34a2539aba5730d55385f9a37c2e3f4d3240ff51ab03467a9"
     },
     {
       "path": "frontend/src/i18n/locales/zh-CN.ts",
@@ -395,14 +395,14 @@
       "path": "app/tools/_geetest/track_detact/slide.py",
       "origin": "mxyooR/Kuro_login",
       "license": "MIT（Copyright (c) 2025 MX，全文见 docs/licenses/Kuro_login.txt）",
-      "standalone_sha256": "9c123f8e0e4db4d655ff32b92a5f3e734df28d968c2f5cb3abd2bbf538cc2c77",
+      "standalone_sha256": "5023f838d98021d90e794c2ea3dde17c1795975f4a29a2e24a2f48575b5d7088",
       "note": "滑块缺口距离与轨迹生成适配：保留上游轨迹流程，距离匹配改为 numpy 梯度相关，识别服务换成本仓云码客户端。"
     },
     {
       "path": "app/tools/jiaojiaojiao.py",
       "origin": "ZEROPOINTIX/5-in-1-auto-checkin（ZEROPOINTIX，零点是个实数）",
       "license": "AGPL-3.0-or-later（全文见 LICENSE）",
-      "standalone_sha256": "1ca206b99cf5dc019d1c55d55d8083d2f249a259c72461910c4db945c5877d2c",
+      "standalone_sha256": "fbfd5640741109150870903b63c37c17635c09f3fff7e9b32976dedc221c33d3",
       "note": "参考 bcd56d3 的 App 请求与签到协议及 22c85ec 的会话持久化修复。网络协议在 Python 中实现，账号使用本仓加密存储。"
     },
     {

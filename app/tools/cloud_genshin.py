@@ -386,6 +386,33 @@ async def _list_notification_ids(
     return tuple(result)
 
 
+async def probe_cloud_genshin_credential(
+    credential: str, *, proxy: str | None = None, timeout: float = 5.0
+) -> tuple[str, str]:
+    """读取一次免费时长/通知，验证云原神凭据是否仍可用（不执行签到）。"""
+
+    try:
+        async with network.client(
+            proxy=proxy, trust_env=False, timeout=timeout
+        ) as client:
+            combo_token, _, _ = await _prepare_cloud_genshin_credential(
+                client, credential, proxy=proxy
+            )
+            await _list_notification_ids(client, _headers(combo_token))
+    except CloudGenshinAuthenticationError as exc:
+        return "invalid", str(exc)
+    except CloudGenshinUnavailableError as exc:
+        return "invalid", str(exc)
+    except CloudGenshinBusinessError as exc:
+        return "unknown", str(exc)
+    except (httpx.TimeoutException, httpx.NetworkError, httpx.ProxyError):
+        return "unknown", "网络异常，暂时无法校验云原神凭据"
+    except Exception as exc:
+        logger.warning("探测云原神凭据失败：{}", exc)
+        return "unknown", "云原神凭据校验失败，请稍后重试"
+    return "valid", ""
+
+
 async def _ack_notification(
     client: httpx.AsyncClient,
     headers: Mapping[str, str],

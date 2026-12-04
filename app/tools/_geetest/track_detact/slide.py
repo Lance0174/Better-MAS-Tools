@@ -1,6 +1,7 @@
 # Copyright (c) 2025 MX
 # Adapted from mxyooR/Kuro_login (MIT). See docs/licenses/Kuro_login.txt.
 import asyncio
+import os
 import sys
 from typing import Any
 from urllib.parse import urljoin, urlsplit
@@ -128,15 +129,26 @@ async def get_slide_distance(
         download_image(client, slicePath), download_image(client, bgPath)
     )
 
-    if sys.platform == "emscripten":
-        distance = _calculate_slide_distance_numpy(bg_bytes, target_bytes)
-    else:
-        from app.services.captcha_process import calculate_slide_distance
+    # Android 的 Chaquopy 无法启动独立 Python 子进程；改用随包打包的 numpy/Pillow。
+    # numpy 首次导入和 FFT 都不算轻量，放到工作线程，避免阻塞 uvicorn 事件循环。
+    android = (
+        sys.platform == "android"
+        or hasattr(sys, "getandroidapilevel")
+        or os.environ.get("ANDROID_ROOT") == "/system"
+    )
+    try:
+        if sys.platform == "emscripten":
+            distance = _calculate_slide_distance_numpy(bg_bytes, target_bytes)
+        elif android:
+            distance = await asyncio.to_thread(
+                _calculate_slide_distance_numpy, bg_bytes, target_bytes
+            )
+        else:
+            from app.services.captcha_process import calculate_slide_distance
 
-        try:
             distance = await calculate_slide_distance(bg_bytes, target_bytes)
-        except ValueError as error:
-            raise CaptchaError(str(error)) from None
+    except ValueError as error:
+        raise CaptchaError(str(error)) from None
 
     return distance
 

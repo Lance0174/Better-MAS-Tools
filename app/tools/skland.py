@@ -345,7 +345,6 @@ def parse_skland_credential(raw: str | dict[str, object]) -> dict[str, str]:
 
 def validate_skland_credential(raw: str | dict[str, object]) -> dict[str, str]:
     """校验旧纯 Token 或统一凭据 JSON 的明显格式错误。"""
-
     if isinstance(raw, dict):
         payload = raw
     else:
@@ -396,6 +395,65 @@ def validate_skland_credential(raw: str | dict[str, object]) -> dict[str, str]:
     if not credential["oauthToken"] and not credential["cred"]:
         raise ValueError("森空岛凭据缺少 OAuth Token 或 cred/token")
     return credential
+
+
+async def probe_skland_credential(
+    raw: str | dict[str, object], *, proxy: str | None = None, timeout: float = 5.0
+) -> tuple[str, str]:
+    """用 OAuth Token 换取一次授权码，在线验证森空岛登录是否仍有效。
+
+    只使用 OAuth Token，不刷新或回写 cred/token；换取授权码不会改变账号状态。
+    """
+
+    try:
+        credential = validate_skland_credential(raw)
+    except ValueError as exc:
+        return "invalid", str(exc)
+
+    oauth_token = credential["oauthToken"]
+    if not oauth_token:
+        return "unknown", "缺少 OAuth Token，无法在线校验"
+
+    try:
+        async with _create_skland_client(proxy) as client:
+            response = await client.post(
+                SKLAND_GRANT_CODE_URL,
+                json={"appCode": SKLAND_APP_CODE, "token": oauth_token, "type": 0},
+                headers=_hypergryph_headers(),
+                timeout=timeout,
+            )
+    except (httpx.TimeoutException, httpx.NetworkError, httpx.ProxyError):
+        return "unknown", "网络异常，暂时无法校验森空岛凭据"
+    except Exception as exc:
+        logger.warning("探测森空岛凭据失败：{}", exc)
+        return "unknown", "森空岛凭据校验失败，请稍后重试"
+
+    try:
+        payload = response.json()
+    except ValueError:
+        return "unknown", "森空岛校验返回非 JSON 内容，疑似被风控"
+    if not isinstance(payload, dict):
+        return "unknown", "森空岛校验响应格式无效"
+    if str(payload.get("status")) == "0":
+        return "valid", ""
+
+    message = str(payload.get("msg") or payload.get("message") or "").strip()
+    lowered = message.lower()
+    if response.status_code in (400, 401, 403) or any(
+        marker in lowered
+        for marker in (
+            "token",
+            "失效",
+            "过期",
+            "未授权",
+            "登录",
+            "invalid",
+            "expired",
+            "unauthorized",
+        )
+    ):
+        return "invalid", message or "森空岛 OAuth Token 已失效"
+    return "unknown", message or "森空岛凭据暂时无法校验"
 
 
 def serialize_skland_credential(credential: dict[str, object]) -> str:

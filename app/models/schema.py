@@ -123,6 +123,9 @@ class AccountOut(BaseModel):
     uid: str
     data: AccountData
     jiaojiaojiaoConfigured: bool = False
+    credentialStatus: dict[str, str] = Field(
+        default_factory=dict, description="各社区凭据的本地/在线校验状态"
+    )
 
 
 class AccountsOut(OutBase):

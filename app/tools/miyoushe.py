@@ -533,6 +533,42 @@ def validate_miyoushe_cookie(cookie: str) -> None:
     raise ValueError("Cookie 缺少认证字段 (cookie_token 或 stoken)")
 
 
+async def probe_miyoushe_credential(
+    cookie: str, *, proxy: str | None = None, timeout: float = 5.0
+) -> tuple[str, str]:
+    """只读取一次游戏角色列表，验证米游社 Cookie 是否仍被上游接受。"""
+
+    try:
+        session = prepare_miyoushe_session(cookie)
+        validate_miyoushe_cookie(cookie)
+    except ValueError as exc:
+        return "invalid", str(exc)
+
+    try:
+        async with network.client(
+            proxy=proxy, trust_env=False, timeout=timeout
+        ) as client:
+            response = await fetch_miyoushe_role_response(
+                client,
+                dict(session.cookies),
+                device_id=session.device_id,
+                timeout=timeout,
+                proxy=proxy,
+            )
+    except (httpx.TimeoutException, httpx.NetworkError, httpx.ProxyError):
+        return "unknown", "网络异常，暂时无法校验米游社凭据"
+    except Exception as exc:
+        logger.warning("探测米游社凭据失败：{}", exc)
+        return "unknown", "米游社凭据校验失败，请稍后重试"
+
+    code = _role_response_retcode(response)
+    if code == 0:
+        return "valid", ""
+    if code == -100:
+        return "invalid", "米游社登录状态已失效"
+    return "unknown", "米游社接口暂时无法确认凭据状态"
+
+
 # ==================== Token 派生 ====================
 
 
@@ -1196,9 +1232,9 @@ async def miyoushe_sign_in(
             if (
                 str(sign_result.get("status") or "").strip()
                 in COMMUNITY_SIGN_SUCCESS_STATUSES
+                and not str(sign_result.get("reward") or "").strip()
             ):
-                # 签到内部换过票就用新凭据查奖励：旧的 cookie_token 刚被判过期，
-                # 拿它查只会再吃一次 -100，奖励静默丢掉。
+                # 签到响应已带 award 时直接使用，省掉两次状态/奖励查询。
                 reward_cookie = refreshed_cookie or effective_cookie
                 try:
                     sign_info = await _fetch_miyoushe_sign_info(
@@ -1258,9 +1294,11 @@ async def miyoushe_sign_in(
                 }
             )
 
-        # 间隔防风控（对齐 MihoyoBBSTools：随机 2-8 秒）
+        # 间隔防风控。原 2-8 秒会把单账号 4 个游戏拖到 15 秒以上；
+        # 收紧到 1-3 秒，仍保留随机间隔，触发 1034 时由 _do_sign 的
+        # 6-15 秒退避重试兜底。
         if index < len(roles) - 1:
-            await asyncio.sleep(random.uniform(2.0, 8.0))
+            await asyncio.sleep(random.uniform(1.0, 3.0))
 
     await report_credential_update()
 

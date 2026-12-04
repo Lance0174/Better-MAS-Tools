@@ -29,7 +29,7 @@ import math
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from app.utils.constants import UTC8
 
@@ -242,13 +242,23 @@ def _recovery_status(
 
     if target > 0 and current >= target:
         return "已满"
-    duration = _duration_text(seconds)
-    if duration is None:
+    total_seconds = _as_int(seconds)
+    if total_seconds is None:
         return "恢复中"
-    if _as_int(seconds) == 0:
+    if total_seconds == 0:
         return "即将回满"
 
-    return f"预计{duration}后回满"
+    now = datetime.now(UTC8)
+    finish = now + timedelta(seconds=total_seconds)
+    clock = finish.strftime("%H:%M")
+    duration = _duration_text(total_seconds)
+    suffix = f"（约{duration}）" if duration else ""
+    days = (finish.date() - now.date()).days
+    if days <= 0:
+        return f"预计 {clock} 回满{suffix}"
+    if days == 1:
+        return f"预计明天 {clock} 回满{suffix}"
+    return f"预计{finish.month}月{finish.day}日 {clock} 回满{suffix}"
 
 
 def _duration_text(seconds: object) -> str | None:
@@ -995,9 +1005,9 @@ def _parse_miyoushe_genshin(
     week_active = root.get("week_active_progress")
     if isinstance(week_active, Mapping):
         if week_active.get("unlock") is False:
-            items.append(_status_item("砺行修远", "未解锁", period="periodic"))
+            items.append(_status_item("砺行修远", "未解锁", period="weekly"))
         elif week_active.get("is_active_period") is False:
-            items.append(_status_item("砺行修远", "本期未开放", period="periodic"))
+            items.append(_status_item("砺行修远", "本期未开放", period="weekly"))
         else:
             weekly_pair = _named_progress(
                 week_active,
@@ -1015,7 +1025,7 @@ def _parse_miyoushe_genshin(
             if active_item is not None:
                 if weekly_pair is not None:
                     active_item["status"] = f"本周 {weekly_pair[0]} / {weekly_pair[1]}"
-                items.append(dict(active_item, period="periodic"))
+                items.append(dict(active_item, period="weekly"))
 
     resources = []
     recoverable_resources = (
