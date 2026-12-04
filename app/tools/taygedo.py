@@ -261,6 +261,58 @@ def validate_taygedo_credential(raw: str) -> dict[str, object]:
     return credential
 
 
+async def probe_taygedo_credential(
+    raw: str, *, proxy: str | None = None, timeout: float = 5.0
+) -> tuple[str, str]:
+    """读取一次游戏角色列表，验证塔吉多 accessToken 是否仍可用。"""
+
+    try:
+        credential = validate_taygedo_credential(raw)
+    except ValueError as exc:
+        return "invalid", str(exc)
+
+    access_token = str(credential.get("accessToken") or "").strip()
+    uid = str(credential.get("uid") or "").strip()
+    if not access_token or not uid:
+        return "unknown", "缺少 accessToken/uid，无法在线校验"
+
+    try:
+        async with network.client(
+            proxy=proxy, trust_env=False, timeout=timeout
+        ) as client:
+            response = await client.get(
+                GAME_ROLES_URL,
+                params={"gameId": DEFAULT_GAME_ID},
+                headers=_native_headers(
+                    access_token,
+                    uid,
+                    str(credential.get("deviceId") or ""),
+                    app_version=APP_VERSION,
+                ),
+                timeout=timeout,
+            )
+    except (httpx.TimeoutException, httpx.NetworkError, httpx.ProxyError):
+        return "unknown", "网络异常，暂时无法校验塔吉多凭据"
+    except Exception as exc:
+        logger.warning("探测塔吉多凭据失败：{}", exc)
+        return "unknown", "塔吉多凭据校验失败，请稍后重试"
+
+    if response.status_code in (401, 402, 403):
+        return "invalid", "塔吉多登录状态已失效"
+
+    try:
+        data = _read_json(response, "塔吉多游戏角色")
+    except ValueError as exc:
+        return "unknown", str(exc)
+    if _is_code(data.get("code"), 0):
+        return "valid", ""
+
+    error = _api_error("塔吉多游戏角色", response, data)
+    if _taygedo_reason_is_auth_failure(str(error)):
+        return "invalid", str(error)
+    return "unknown", str(error)
+
+
 def serialize_taygedo_credential(credential: Mapping[str, object]) -> str:
     """以稳定、可再次导入的 JSON 保存凭据，不写入日志。"""
 

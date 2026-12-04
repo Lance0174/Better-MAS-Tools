@@ -4,11 +4,16 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import androidx.annotation.StringRes
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -18,15 +23,27 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-private enum class GachaSource(@StringRes val title: Int) {
-    Saved(R.string.gacha_skland), Link(R.string.gacha_official), Json(R.string.gacha_json), Heybox(R.string.gacha_heybox),
+private enum class GachaSource(@StringRes val title: Int, @StringRes val desc: Int) {
+    Saved(R.string.gacha_skland, R.string.gacha_source_saved_desc),
+    Link(R.string.gacha_official, R.string.gacha_source_link_desc),
+    Json(R.string.gacha_json, R.string.gacha_source_json_desc),
+    Heybox(R.string.gacha_heybox, R.string.gacha_source_heybox_desc),
 }
 
 private const val GACHA_PAGE_SIZE = 30
@@ -34,11 +51,65 @@ private const val HEYBOX_PAYLOAD_LIMIT = 2_000_000
 private val UIGF_GAMES = setOf("genshin", "starrail", "zzz")
 
 @Composable
+private fun GachaAction(
+    @StringRes label: Int,
+    modifier: Modifier = Modifier,
+    primary: Boolean = false,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(13.dp)
+    val bg = when {
+        primary -> if (enabled) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.primary.copy(alpha = 0.35f)
+        else -> MiuixTheme.colorScheme.onSurface.copy(alpha = if (enabled) 0.06f else 0.03f)
+    }
+    val fg = when {
+        primary -> Color.White
+        enabled -> MiuixTheme.colorScheme.primary
+        else -> MiuixTheme.colorScheme.onSurface.copy(alpha = 0.32f)
+    }
+    Box(modifier.height(44.dp).clip(shape).background(bg)
+        .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+        contentAlignment = Alignment.Center) {
+        Text(stringResource(label), Modifier.padding(horizontal = 8.dp), color = fg,
+            style = MiuixTheme.textStyles.body2.copy(fontSize = 13.sp),
+            fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun GachaOption(title: String, detail: String = "", selected: Boolean = false, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+        .background(if (selected) MiuixTheme.colorScheme.primary.copy(alpha = 0.10f)
+        else MiuixTheme.colorScheme.onSurface.copy(alpha = 0.045f))
+        .clickable(role = Role.Button, onClick = onClick)
+        .padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (detail.isNotBlank()) Hint(detail)
+        }
+        if (selected) Text("✓", color = MiuixTheme.colorScheme.primary, fontWeight = FontWeight.Medium)
+        else Text("›", color = MiuixTheme.colorScheme.onSurfaceSecondary.copy(alpha = 0.6f))
+    }
+}
+
+@Composable
 internal fun GachaScreen(ui: NativeUi) {
     val scope = rememberCoroutineScope()
     val dataset = loadState<JSONObject>()
-    var gameKey by rememberSaveable { mutableStateOf(bmatGames.first().key) }
-    val game = bmatGames.first { it.key == gameKey }
+    LaunchedEffect(Unit) { if (ui.activities.value == null) ui.loadActivities() }
+    val played = playedGames(ui)
+    val activitiesLoaded = ui.activities.value != null
+    val games = played.filter { it.key !in ui.notesHidden }.ifEmpty { played }
+        .ifEmpty { if (activitiesLoaded) bmatGames else emptyList() }
+    if (games.isEmpty()) {
+        BmatPage {
+            LoadInfo(ui.activities, retry = { ui.scope.launch { ui.loadActivities(true) } })
+        }
+        return
+    }
+    var gameKey by rememberSaveable { mutableStateOf(games.first().key) }
+    val game = games.firstOrNull { it.key == gameKey } ?: games.first()
     var player by rememberSaveable { mutableStateOf("") }
     var pool by rememberSaveable { mutableStateOf("") }
     var page by rememberSaveable { mutableIntStateOf(1) }
@@ -76,7 +147,7 @@ internal fun GachaScreen(ui: NativeUi) {
     val total = records?.optInt("total") ?: 0
     val pools = records?.array("pools").orEmpty()
     BmatPage {
-        Chips(bmatGames.map { it to it.short }, game) {
+        Chips(games.map { it to it.short }, game) {
             if (game != it) {
                 gameKey = it.key
                 player = ""
@@ -87,10 +158,10 @@ internal fun GachaScreen(ui: NativeUi) {
         }
         Panel {
             Preference(stringResource(R.string.gacha_total), stringResource(R.string.gacha_total_value, total))
-            Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                Action(R.string.gacha_fetch, Modifier.weight(1f)) { sourceDialog = true }
-                FlatAction(R.string.gacha_json, Modifier.weight(1f)) { source = GachaSource.Json }
-                FlatAction(R.string.export_data, Modifier.weight(.65f), enabled = !busy && total > 0) { export = true }
+            Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                GachaAction(R.string.gacha_fetch, Modifier.weight(1f), primary = true) { sourceDialog = true }
+                GachaAction(R.string.gacha_json, Modifier.weight(1f)) { source = GachaSource.Json }
+                GachaAction(R.string.export_data, Modifier.weight(1f), enabled = !busy && total > 0) { export = true }
             }
         }
         Panel {
@@ -138,21 +209,36 @@ internal fun GachaScreen(ui: NativeUi) {
     if (sourceDialog) {
         val allowed = listOf(if (game.gacha == "arknights") GachaSource.Saved else GachaSource.Link, GachaSource.Json) +
             listOfNotNull(GachaSource.Heybox.takeIf { game.gacha == "endfield" })
-        Sheet(stringResource(R.string.gacha_source), { sourceDialog = false }) {
-            allowed.forEach { choice -> Preference(stringResource(choice.title)) { sourceDialog = false; source = choice } }
+        CenterSheet(stringResource(R.string.gacha_source), { sourceDialog = false }) {
+            Hint(stringResource(R.string.gacha_source_hint))
+            allowed.forEach { choice ->
+                GachaOption(stringResource(choice.title), stringResource(choice.desc)) {
+                    sourceDialog = false; source = choice
+                }
+            }
         }
     }
-    if (playerPick) Sheet(stringResource(R.string.gacha_role), { playerPick = false }) {
-        Preference(stringResource(R.string.gacha_all_players)) { playerPick = false; player = ""; pool = ""; page = 1 }
+    if (playerPick) CenterSheet(stringResource(R.string.gacha_role), { playerPick = false }) {
+        Hint(stringResource(R.string.gacha_role_hint))
+        GachaOption(stringResource(R.string.gacha_all_players), selected = player.isBlank()) {
+            playerPick = false; player = ""; pool = ""; page = 1
+        }
         records?.optJSONArray("players")?.strings().orEmpty().forEach { id ->
-            Preference(id) { playerPick = false; player = id; pool = ""; page = 1 }
+            GachaOption(id, selected = player == id) {
+                playerPick = false; player = id; pool = ""; page = 1
+            }
         }
     }
-    if (poolPick) Sheet(stringResource(R.string.gacha_pool), { poolPick = false }) {
-        Preference(stringResource(R.string.gacha_all_pools)) { poolPick = false; pool = ""; page = 1 }
+    if (poolPick) CenterSheet(stringResource(R.string.gacha_pool), { poolPick = false }) {
+        Hint(stringResource(R.string.gacha_pool_hint))
+        GachaOption(stringResource(R.string.gacha_all_pools), stringResource(R.string.gacha_all_pools_desc), selected = pool.isBlank()) {
+            poolPick = false; pool = ""; page = 1
+        }
         pools.distinctBy { it.optString("poolType") }.forEach { item ->
-            Preference(item.optString("poolName").ifBlank { item.optString("poolType") }) {
-                poolPick = false; pool = item.optString("poolType"); page = 1
+            val type = item.optString("poolType")
+            val name = item.optString("poolName").ifBlank { type }
+            GachaOption(name, if (name != type) type else "", selected = pool == type) {
+                poolPick = false; pool = type; page = 1
             }
         }
     }
@@ -165,25 +251,29 @@ internal fun GachaScreen(ui: NativeUi) {
                 result.optJSONArray("warnings")?.strings().orEmpty()).joinToString("\n")
         }
     }
-    if (export) Sheet(stringResource(R.string.gacha_export_format), { export = false }) {
-        Preference(stringResource(R.string.gacha_format_bmt)) { exportAs("bmasc") }
-        if (game.gacha in UIGF_GAMES) Preference("UIGF") { exportAs("uigf") }
-    }
-    if (revoking) ConfirmSheet(stringResource(R.string.gacha_revoke), stringResource(R.string.gacha_revoke_detail, player),
-        R.string.confirm, { revoking = false }) {
-        revoking = false
-        busy = true
-        scope.launch {
-            try {
-                attempt {
-                    val result = ui.engine.request(query("/api/gacha/heybox", "game" to game.gacha, "playerUid" to player), "DELETE")
-                    page = 1
-                    revision++
-                    ui.message = result.optString("message")
-                }.onFailure(ui::fail)
-            } finally { busy = false }
+    if (export) CenterSheet(stringResource(R.string.gacha_export_format), { export = false }) {
+        Hint(stringResource(R.string.gacha_export_hint))
+        GachaOption(stringResource(R.string.gacha_format_bmt), stringResource(R.string.gacha_format_bmt_desc)) { exportAs("bmasc") }
+        if (game.gacha in UIGF_GAMES) {
+            GachaOption("UIGF", stringResource(R.string.gacha_format_uigf_desc)) { exportAs("uigf") }
         }
     }
+    if (revoking) ConfirmSheet(stringResource(R.string.gacha_revoke), stringResource(R.string.gacha_revoke_detail, player),
+        R.string.confirm, close = { revoking = false }, danger = true,
+        accept = {
+            revoking = false
+            busy = true
+            scope.launch {
+                try {
+                    attempt {
+                        val result = ui.engine.request(query("/api/gacha/heybox", "game" to game.gacha, "playerUid" to player), "DELETE")
+                        page = 1
+                        revision++
+                        ui.message = result.optString("message")
+                    }.onFailure(ui::fail)
+                } finally { busy = false }
+            }
+        })
 }
 
 @Composable
@@ -238,7 +328,7 @@ private fun GachaImport(ui: NativeUi, game: BmatGame, source: GachaSource, curre
             }?.onFailure { issue = "" }
         }
     }
-    Sheet(stringResource(source.title), { if (!busy && !pickingFile) close() }, footer = {
+    CenterSheet(stringResource(source.title), { if (!busy && !pickingFile) close() }, footer = {
         Action(if (official) R.string.gacha_read else R.string.gacha_import_confirm, Modifier.fillMaxWidth(),
             enabled = valid && !busy && !pickingFile) {
             busy = true
@@ -260,6 +350,12 @@ private fun GachaImport(ui: NativeUi, game: BmatGame, source: GachaSource, curre
             }
         }
     }) {
+        Hint(stringResource(when (source) {
+            GachaSource.Saved -> R.string.gacha_import_saved_hint
+            GachaSource.Link -> R.string.gacha_import_link_hint
+            GachaSource.Json -> R.string.gacha_import_json_hint
+            GachaSource.Heybox -> R.string.gacha_import_heybox_hint
+        }))
         when (source) {
             GachaSource.Saved -> {
                 LoadInfo(ui.accounts, retry = { scope.launch { ui.loadAccounts() } })
@@ -274,7 +370,7 @@ private fun GachaImport(ui: NativeUi, game: BmatGame, source: GachaSource, curre
                     LoadInfo(roles, retry = { roleRefresh++ })
                     roles.value.orEmpty().forEach { role ->
                         val id = role.optString("roleUid")
-                        Preference(roleName(role), roleDetail(role), if (player == id) "✓" else "") { if (!busy) player = id }
+                        GachaOption(roleName(role), roleDetail(role), selected = player == id) { if (!busy) player = id }
                     }
                     if (needsManualUid) Field(R.string.gacha_uid, player, keyboard = KeyboardType.Number) { player = it.take(120) }
                 }
@@ -284,12 +380,12 @@ private fun GachaImport(ui: NativeUi, game: BmatGame, source: GachaSource, curre
                 if (linkNeedsUid) Field(R.string.gacha_uid, player) { player = it.take(120) }
             }
             GachaSource.Json -> {
-                FlatAction(R.string.gacha_select_file, enabled = !busy && !pickingFile, onClick = ::importFile)
+                TintAction(R.string.gacha_select_file, Modifier.fillMaxWidth(), enabled = !busy && !pickingFile, onClick = ::importFile)
                 if (payload.isNotBlank()) Hint(stringResource(R.string.gacha_file_ready))
             }
             GachaSource.Heybox -> {
                 Field(R.string.gacha_heybox_id, heybox, keyboard = KeyboardType.Number) { heybox = it.filter { c -> c in '0'..'9' }.take(12) }
-                FlatAction(R.string.gacha_heybox_open, enabled = heybox.length in 4..12 && !busy) {
+                TintAction(R.string.gacha_heybox_open, Modifier.fillMaxWidth(), enabled = heybox.length in 4..12 && !busy) {
                     val address = Uri.parse("https://www.xiaoheihe.cn/game/endfield/card_statistic").buildUpon()
                         .appendQueryParameter("user_id", heybox).build()
                     try { ui.activity.startActivity(Intent(Intent.ACTION_VIEW, address)) }
@@ -297,11 +393,11 @@ private fun GachaImport(ui: NativeUi, game: BmatGame, source: GachaSource, curre
                 }
                 Field(R.string.gacha_uid, player) { player = it.take(120) }
                 Field(R.string.gacha_heybox_data, payload, multiline = true) { payload = it.take(HEYBOX_PAYLOAD_LIMIT) }
-                FlatAction(R.string.gacha_select_file, enabled = !busy && !pickingFile, onClick = ::importFile)
+                LinkAction(R.string.gacha_select_file, enabled = !busy && !pickingFile, onClick = ::importFile)
             }
         }
         if (official) {
-            FlatAction(R.string.gacha_advanced) { advanced = !advanced }
+            LinkAction(R.string.gacha_advanced) { advanced = !advanced }
             if (advanced) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (game.gacha in UIGF_GAMES) Field(R.string.gacha_timezone, timezone, keyboard = KeyboardType.Decimal) { timezone = it.take(3) }
                 Field(R.string.gacha_max_pages, pages, keyboard = KeyboardType.Number) { pages = it.take(3) }

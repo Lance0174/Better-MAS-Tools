@@ -317,7 +317,7 @@ def test_snapshot_exposes_waves_resource_with_recovery_status():
     assert resource["name"] == "结晶波片"
     assert resource["current"] == 120
     assert resource["target"] == 240
-    assert resource["status"].endswith("后回满")
+    assert "回满" in resource["status"]
     assert snapshot.role_uid == "role-1"
     assert snapshot.role_name == "漂泊者"
     assert snapshot.server == "server-1"

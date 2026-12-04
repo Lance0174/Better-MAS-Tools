@@ -423,13 +423,18 @@ class CommunityActivityProvider:
     on_credential_update: CredentialUpdate | None = field(
         default=None, repr=False
     )
-    miyoushe_request_interval: float = 1.2
+    # 便笺一次要串行发多款游戏的请求；0.6s 在“明显缩短等待”和
+    # “不连续猛打米游社接口”之间取折中。只影响只读便笺，不影响签到。
+    miyoushe_request_interval: float = 0.6
     _credential: dict[str, str] | None = field(
         default=None, init=False, repr=False
     )
     _device_id: str = field(default="", init=False, repr=False)
     _device_fp: str = field(default="", init=False, repr=False)
     _miyoushe_device_fps: dict[str, str] = field(
+        default_factory=dict, init=False, repr=False
+    )
+    _miyoushe_device_fp_locks: dict[str, asyncio.Lock] = field(
         default_factory=dict, init=False, repr=False
     )
     _credential_ready: bool = field(default=False, init=False, repr=False)
@@ -1136,29 +1141,46 @@ class CommunityActivityProvider:
 
             device_id = self._device_id
             device_fp = self._miyoushe_device_fps.get(game, "")
-            if request.requires_device_fingerprint and not device_fp:
-                device_fp = await self._acquire_device_fp(
-                    client,
-                    device_id,
-                    game=game,
-                    cookies=_miyoushe_request_cookies(
-                        cookies,
-                        require_v2_stoken=True,
-                    ),
-                )
-                await self._register_device(
-                    client,
-                    device_id=device_id,
-                    device_fp=device_fp,
-                    cookies=_miyoushe_request_cookies(
-                        cookies,
-                        require_v2_stoken=True,
-                    ),
-                    game=game,
-                )
+            if not request.requires_device_fingerprint or device_fp:
+                self._device_fp = device_fp
+                return cookies, device_id, device_fp
+            # 不同游戏的设备准备互不阻塞：原神和绝区零各自要 getFp/登记，
+            # 如果整段都拿着 _state_lock，两个游戏只能排队，白白多等一秒。
+            fp_lock = self._miyoushe_device_fp_locks.get(game)
+            if fp_lock is None:
+                fp_lock = asyncio.Lock()
+                self._miyoushe_device_fp_locks[game] = fp_lock
+
+        async with fp_lock:
+            async with self._state_lock:
+                cookies = dict(self._miyoushe_cookies or {})
+                device_id = self._device_id
+                device_fp = self._miyoushe_device_fps.get(game, "")
+                if device_fp:
+                    self._device_fp = device_fp
+                    return cookies, device_id, device_fp
+
+            device_cookies = _miyoushe_request_cookies(
+                cookies,
+                require_v2_stoken=True,
+            )
+            device_fp = await self._acquire_device_fp(
+                client,
+                device_id,
+                game=game,
+                cookies=device_cookies,
+            )
+            await self._register_device(
+                client,
+                device_id=device_id,
+                device_fp=device_fp,
+                cookies=device_cookies,
+                game=game,
+            )
+            async with self._state_lock:
                 self._miyoushe_device_fps[game] = device_fp
-            self._device_fp = device_fp
-            return cookies, device_id, self._device_fp
+                self._device_fp = device_fp
+            return cookies, device_id, device_fp
 
     @staticmethod
     def _miyoushe_device_fp_headers(
@@ -1400,7 +1422,7 @@ def build_community_activity_requester(
     *,
     proxy: str | httpx.Proxy | None = None,
     on_credential_update: CredentialUpdate | None = None,
-    miyoushe_request_interval: float = 1.2,
+    miyoushe_request_interval: float = 0.6,
 ) -> Callable[[CommunityActivityRequest], Awaitable[object]]:
     """构造一个账号级 provider 请求函数，供活动 collector 注入。"""
 

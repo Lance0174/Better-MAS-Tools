@@ -53,6 +53,8 @@ internal fun SettingsScreen(ui: NativeUi) {
     val settings = ui.settings
     val scope = rememberCoroutineScope()
     var time by remember { mutableStateOf<String?>(null) }
+    var captcha by remember { mutableStateOf(false) }
+    val captchaMode = settings.optString("CaptchaMode", "local").let { if (it == "manual") "manual" else "local" }
     val sign = settings.optBoolean("Enabled", true)
     val schedule = settings.optBoolean("ScheduledRun")
     val scheduledTime = settings.optString("ScheduledTime", "08:00")
@@ -72,7 +74,11 @@ internal fun SettingsScreen(ui: NativeUi) {
             Toggle(R.string.setting_sign_on_open, settings.optBoolean("RunOnStartup"), enabled = sign) { ui.preference("RunOnStartup", it) }
             Toggle(R.string.setting_sign_time, schedule, stringResource(R.string.setting_sign_time_hint), enabled = sign) { ui.preference("ScheduledRun", it) }
             if (schedule) Preference(stringResource(R.string.setting_schedule_time), value = scheduledTime) { time = scheduledTime }
-            Preference(stringResource(R.string.settings_captcha_mode), value = stringResource(R.string.settings_captcha_manual))
+            Preference(stringResource(R.string.settings_captcha_mode),
+                detail = stringResource(if (captchaMode == "local") R.string.settings_captcha_local_hint else R.string.settings_captcha_manual_hint),
+                value = stringResource(if (captchaMode == "local") R.string.settings_captcha_local else R.string.settings_captcha_manual)) {
+                captcha = true
+            }
         }
         Section(stringResource(R.string.setting_background))
         Panel {
@@ -101,6 +107,14 @@ internal fun SettingsScreen(ui: NativeUi) {
                 scope.launch { attempt { ui.setPreference("ScheduledTime", value); time = null }.onFailure(ui::fail) }
             }
         }) { Field(R.string.setting_schedule_time, value, keyboard = KeyboardType.Text) { time = it.take(5) } }
+    }
+    if (captcha) CenterSheet(stringResource(R.string.settings_captcha_mode), { captcha = false }) {
+        Chips(listOf("local" to stringResource(R.string.settings_captcha_local),
+            "manual" to stringResource(R.string.settings_captcha_manual)), captchaMode) {
+            ui.preference("CaptchaMode", it)
+            captcha = false
+        }
+        Hint(stringResource(if (captchaMode == "local") R.string.settings_captcha_local_hint else R.string.settings_captcha_manual_hint))
     }
 }
 

@@ -53,7 +53,7 @@ internal fun CaptchaSheet(challenge: CaptchaChallenge, close: () -> Unit, solved
     var failed by remember(generation) { mutableStateOf(false) }
     val dark = MiuixTheme.colorScheme.surface.luminance() < 0.45f
     if (failed) {
-        Sheet(stringResource(R.string.login_captcha), close) {
+        CenterSheet(stringResource(R.string.login_captcha), close) {
             Hint(stringResource(R.string.login_captcha_failed))
             FlatAction(R.string.login_captcha_again, Modifier.fillMaxWidth()) { generation++ }
         }

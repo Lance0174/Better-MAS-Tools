@@ -7,19 +7,30 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.annotation.StringRes
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,12 +48,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
@@ -55,12 +73,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
-import top.yukonga.miuix.kmp.basic.NavigationBar
-import top.yukonga.miuix.kmp.basic.NavigationItem
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.icons.useful.Back
+import top.yukonga.miuix.kmp.icon.icons.useful.Settings
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.darkColorScheme
 import top.yukonga.miuix.kmp.theme.lightColorScheme
@@ -79,9 +100,19 @@ internal class NativeUi(val activity: NativeMainActivity, val engine: EmbeddedEn
     val page: Page get() = stack.last()
     val canBack get() = stack.size > 1 || page != Page.Home
     var selectedAccount by mutableStateOf<JSONObject?>(null)
+    var accountDelete by mutableStateOf(false)
     var noteGame by mutableStateOf("")
     val noteSelections = mutableStateMapOf<String, String>()
     var noteOrder by mutableStateOf<List<String>>(emptyList())
+    var noteOrdering by mutableStateOf(false)
+    var noteOrderAvail by mutableStateOf(false)
+    private val uiPrefs = activity.getSharedPreferences("bmat-ui", android.content.Context.MODE_PRIVATE)
+    var notesHidden by mutableStateOf(uiPrefs.getStringSet("notesHidden", emptySet()).orEmpty().toSet())
+
+    fun setNoteHidden(key: String, hidden: Boolean) {
+        notesHidden = if (hidden) notesHidden + key else notesHidden - key
+        uiPrefs.edit().putStringSet("notesHidden", notesHidden.toMutableSet()).apply()
+    }
     var eventDate by mutableStateOf<LocalDate?>(null)
     var settings by mutableStateOf(engine.settings.value)
         private set
@@ -92,18 +123,63 @@ internal class NativeUi(val activity: NativeMainActivity, val engine: EmbeddedEn
     val sign = LoadState<JSONObject>()
     val accounts = LoadState<List<JSONObject>>()
 
+    init {
+        // 便笺是启动后的慢接口。先渲染上次成功快照，再在后台刷新；
+        // 卡片自带“更新于”时间，用户能看到数据新鲜度。
+        val raw = uiPrefs.getString("activities-cache-v1", null)
+        val savedAt = uiPrefs.getLong("activities-cache-at", 0L)
+        if (!raw.isNullOrBlank() && System.currentTimeMillis() - savedAt in 0..(12L * 60 * 60 * 1000)) {
+            runCatching {
+                val array = JSONArray(raw)
+                buildList {
+                    for (index in 0 until array.length()) add(array.getJSONObject(index))
+                }
+            }.onSuccess { if (it.isNotEmpty()) activities.value = it }
+        }
+    }
+
+    private fun saveActivities(items: List<JSONObject>) {
+        runCatching {
+            val array = JSONArray()
+            items.forEach { array.put(it) }
+            uiPrefs.edit()
+                .putString("activities-cache-v1", array.toString())
+                .putLong("activities-cache-at", System.currentTimeMillis())
+                .apply()
+        }
+    }
+
     suspend fun loadCalendar() = calendar.load { engine.request("/api/wiki/calendar-all").array("data") }
     suspend fun loadActivities(refresh: Boolean = false) = activities.load {
-        engine.request("/api/activity", "POST", json("refresh" to refresh)).array("data")
+        engine.request("/api/activity", "POST", json("refresh" to refresh)).array("data").also(::saveActivities)
     }
     suspend fun loadSign() = sign.load { engine.request("/api/status") }
-    suspend fun loadAccounts() = accounts.load { engine.request("/api/accounts").array("data") }
+    suspend fun loadAccounts() = accounts.load { engine.request("/api/accounts?probe=0").array("data") }
+
+    /** 先展示本地状态，再在后台补在线校验结果；不阻塞页面加载。 */
+    suspend fun refreshAccountStatus() {
+        val fresh = engine.request("/api/accounts?probe=1").array("data")
+        val current = accounts.value
+        if (current == null) {
+            accounts.value = fresh
+            return
+        }
+        val freshByUid = fresh.associateBy { it.optString("uid") }
+        accounts.value = current.map { item ->
+            val updated = freshByUid[item.optString("uid")] ?: return@map item
+            JSONObject(item.toString()).apply {
+                updated.optJSONObject("credentialStatus")?.let { put("credentialStatus", it) }
+            }
+        }
+    }
 
     suspend fun reloadAccountData() {
         accounts.clear()
         activities.clear()
+        uiPrefs.edit().remove("activities-cache-v1").remove("activities-cache-at").apply()
         sign.clear()
         loadAccounts()
+        scope.launch { runCatching { refreshAccountStatus() } }
     }
 
     fun main(page: Page) {
@@ -192,10 +268,16 @@ internal fun NativeApp(activity: NativeMainActivity, engine: EmbeddedEngine) {
     val dark = when (settings.optString("Theme")) { "dark" -> true; "light" -> false; else -> systemDark }
     val tinted = settings.optBoolean("GlassEffect", true)
     val colors = remember(dark, tinted) {
-        if (dark) darkColorScheme(background = Color(0xff111821), surface = if (tinted) Color(0xff1b2532) else Color(0xff21242a),
-            primary = Color(0xffa2c2ff), onPrimary = Color(0xff0c2248))
-        else lightColorScheme(background = Color(0xffedf1f7), surface = if (tinted) Color(0xfff7faff) else Color.White,
-            primary = Color(0xff184dad))
+        if (dark) darkColorScheme(background = Color(0xff0A1018), surface = if (tinted) Color(0xff18212D) else Color(0xff1E2430),
+            primary = Color(0xff9CC2FF), onPrimary = Color(0xff0A1E3C),
+            primaryContainer = Color(0xff22354E), onPrimaryContainer = Color(0xffD8E6FF),
+            secondaryContainer = Color(0xff243040), onSecondaryContainer = Color(0xffD6E2F5),
+            secondaryVariant = Color(0xff2A3646), onSecondaryVariant = Color(0xffD6E2F5))
+        else lightColorScheme(background = Color(0xffEFF3FA), surface = if (tinted) Color(0xffFBFDFF) else Color.White,
+            primary = Color(0xff1C54B2), onPrimary = Color.White,
+            primaryContainer = Color(0xffDCE8FB), onPrimaryContainer = Color(0xff10294D),
+            secondaryContainer = Color(0xffEDF1F9), onSecondaryContainer = Color(0xff1B2B45),
+            secondaryVariant = Color(0xffEDF1F9), onSecondaryVariant = Color(0xff1B2B45))
     }
     var diagnostics by remember { mutableStateOf<String?>(null) }
     val readDiagnostics = {
@@ -213,6 +295,12 @@ internal fun NativeApp(activity: NativeMainActivity, engine: EmbeddedEngine) {
     LaunchedEffect(startup) {
         if (startup != StartupState.Ready) return@LaunchedEffect
         ui.welcome = !engine.settings.value.optBoolean("OnboardingDismissed")
+        // 便笺接口要串行访问多个社区，提前在应用级作用域预热；首页/便笺页
+        // 只负责展示，不再因为切页把正在进行的请求取消掉。已有上次快照时
+        // 也照常后台刷新，页面先显示缓存，不闪加载态。
+        if (ui.settings.optBoolean("ActivityEnabled", true)) {
+            scope.launch { ui.loadActivities() }
+        }
         activity.lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
             while (true) {
                 engine.foreground()
@@ -226,8 +314,10 @@ internal fun NativeApp(activity: NativeMainActivity, engine: EmbeddedEngine) {
         bars.isAppearanceLightNavigationBars = !dark
     }
     MiuixTheme(colors = colors) {
-        Scaffold(Modifier.fillMaxSize(), contentWindowInsets = WindowInsets.safeDrawing) { padding ->
-            Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding)) {
+        Scaffold(Modifier.fillMaxSize(), contentWindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)) { padding ->
+            Box(Modifier.fillMaxSize()
+                .background(Brush.verticalGradient(BmatStyle.background(dark)))
+                .padding(padding).consumeWindowInsets(padding)) {
                 if (startup == StartupState.Ready) NativeContent(ui)
                 else StartupScreen(startup, retry = { scope.launch { engine.start() } }, diagnostics = { readDiagnostics() })
             }
@@ -256,11 +346,14 @@ private fun StartupScreen(state: StartupState, retry: () -> Unit, diagnostics: (
     }
     Box(Modifier.fillMaxSize().padding(20.dp), contentAlignment = Alignment.Center) {
         Panel {
-            Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(13.dp)) {
+            Column(Modifier.fillMaxWidth().padding(18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(13.dp)) {
                 if (!failed) CircularProgressIndicator(size = 32.dp)
-                Text(stringResource(if (failed) R.string.startup_error else R.string.startup_title), style = MiuixTheme.textStyles.title2)
-                Hint(stringResource(stage))
-                if (failed) Action(R.string.retry, Modifier.fillMaxWidth(), onClick = retry)
+                Text(stringResource(if (failed) R.string.startup_error else R.string.startup_title),
+                    style = MiuixTheme.textStyles.title2, textAlign = TextAlign.Center)
+                Text(stringResource(stage), Modifier.fillMaxWidth(), textAlign = TextAlign.Center,
+                    style = MiuixTheme.textStyles.body2, color = MiuixTheme.colorScheme.onSurfaceSecondary)
+                if (failed) Action(R.string.retry, onClick = retry)
                 FlatAction(R.string.startup_diagnostics, onClick = diagnostics)
             }
         }
@@ -281,10 +374,10 @@ private fun WelcomeSheet(ui: NativeUi) {
             saving = false
         }
     }
-    Sheet(stringResource(R.string.onboarding_title), close = { dismiss(false) }, footer = {
+    CenterSheet(stringResource(R.string.onboarding_title), close = { dismiss(false) }, footer = {
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FlatAction(R.string.onboarding_skip, Modifier.weight(1f), !saving) { dismiss(false) }
-            Action(R.string.app_accounts, Modifier.weight(1f), !saving) { dismiss(true) }
+            DialogAction(R.string.onboarding_skip, Modifier.weight(1f), enabled = !saving) { dismiss(false) }
+            DialogAction(R.string.app_accounts, Modifier.weight(1f), primary = true, enabled = !saving) { dismiss(true) }
         }
     }) { Hint(stringResource(R.string.onboarding_detail)) }
 }
@@ -316,8 +409,36 @@ private fun NativeContent(ui: NativeUi) {
             }
         }
         if (ui.page in primary) {
-            val items = navRes.zip(navigationIcons).map { (label, icon) -> NavigationItem(stringResource(label), icon) }
-            NavigationBar(items, primary.indexOf(ui.page), { ui.main(primary[it]) }, color = MiuixTheme.colorScheme.surface, defaultWindowInsetsPadding = false)
+            Box(Modifier.fillMaxWidth().height(BmatStyle.hairline)
+                .background(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.06f)))
+            BottomBar(primary.indexOf(ui.page)) { ui.main(primary[it]) }
+        }
+    }
+}
+
+@Composable
+private fun BottomBar(current: Int, onSelect: (Int) -> Unit) {
+    Row(Modifier.fillMaxWidth().background(MiuixTheme.colorScheme.surface).height(56.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        navRes.forEachIndexed { index, label ->
+            val selected = index == current
+            val scale by animateFloatAsState(
+                targetValue = if (selected) 1.20f else 1f,
+                animationSpec = spring(dampingRatio = 0.42f, stiffness = 900f),
+                label = "tabScale",
+            )
+            Column(Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).clickable { onSelect(index) }
+                .padding(vertical = 3.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(navigationIcons[index], stringResource(label),
+                    modifier = Modifier.size(21.dp).graphicsLayer { scaleX = scale; scaleY = scale },
+                    tint = if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceSecondary.copy(alpha = 0.82f))
+                Spacer(Modifier.height(2.dp))
+                Text(stringResource(label), color = if (selected) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurfaceSecondary,
+                    style = MiuixTheme.textStyles.body2.copy(fontSize = 10.sp, fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal))
+                Spacer(Modifier.height(3.dp))
+                Box(Modifier.size(4.dp).clip(CircleShape)
+                    .background(if (selected) MiuixTheme.colorScheme.primary else Color.Transparent))
+            }
         }
     }
 }
@@ -326,13 +447,31 @@ private fun NativeContent(ui: NativeUi) {
 private fun ScreenTitle(ui: NativeUi) {
     val page = ui.page
     val title = if (page == Page.EditAccount && ui.selectedAccount == null) R.string.app_new_account else page.title
-    Row(Modifier.fillMaxWidth().heightIn(min = if (page == Page.Home) 70.dp else 56.dp).padding(horizontal = 11.dp),
+    Row(Modifier.fillMaxWidth().padding(bottom = 6.dp).heightIn(min = if (page == Page.Home) 72.dp else 58.dp).padding(horizontal = BmatStyle.pageHorizontal),
         horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (page !in primary) FlatAction(R.string.go_back) { ui.activity.onBackPressedDispatcher.onBackPressed() }
+        if (page !in primary) {
+            Box(Modifier.size(40.dp).clip(RoundedCornerShape(50))
+                .background(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+                .clickable(role = Role.Button) { ui.activity.onBackPressedDispatcher.onBackPressed() },
+                contentAlignment = Alignment.Center) {
+                ChevronBack(Modifier.size(22.dp), tint = MiuixTheme.colorScheme.primary)
+            }
+        }
         Column(Modifier.weight(1f).padding(start = 5.dp)) {
             if (page == Page.Home) Hint(LocalDate.now(chinaZone).format(DateTimeFormatter.ofPattern("M月d日 · E", Locale.SIMPLIFIED_CHINESE)))
             Text(stringResource(title), style = if (page in primary) MiuixTheme.textStyles.title2 else MiuixTheme.textStyles.title3)
         }
         if (page == Page.Home) FlatAction(R.string.app_accounts) { ui.open(Page.Accounts) }
+        if (page == Page.EditAccount && ui.selectedAccount != null) {
+            FlatAction(R.string.account_delete, color = Color(0xFFFF3B30)) { ui.accountDelete = true }
+        }
+        if (page == Page.Notes && ui.noteOrderAvail) {
+            Box(Modifier.size(40.dp).offset(y = 2.dp).clip(RoundedCornerShape(50))
+                .background(MiuixTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+                .clickable(role = Role.Button) { ui.noteOrdering = true }, contentAlignment = Alignment.Center) {
+                Icon(MiuixIcons.Useful.Settings, stringResource(R.string.notes_order),
+                    modifier = Modifier.size(21.dp), tint = MiuixTheme.colorScheme.primary)
+            }
+        }
     }
 }

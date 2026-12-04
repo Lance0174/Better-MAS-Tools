@@ -1,9 +1,12 @@
 package io.github.lance0174.bmat
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -11,11 +14,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 import org.json.JSONObject
 
 @Composable
@@ -42,11 +51,17 @@ internal fun SignSummary(status: JSONObject?, open: () -> Unit) {
     Panel {
         Preference(stringResource(R.string.today_sign), value = if (status?.optBoolean("running") == true)
             stringResource(R.string.sign_executing) else "", onClick = open)
-        Row(Modifier.fillMaxWidth().padding(horizontal = 7.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 7.dp, vertical = 2.dp)) {
             listOf(R.string.sign_done to done, R.string.sign_action to failed, R.string.sign_pending to pending)
                 .forEach { (label, value) ->
-                    androidx.compose.foundation.layout.Column(Modifier.weight(1f)) {
-                        Preference(stringResource(label), value.toString(), onClick = open)
+                    Column(Modifier.weight(1f).clip(RoundedCornerShape(12.dp))
+                        .clickable(role = Role.Button, onClick = open)
+                        .padding(vertical = 7.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(stringResource(label), style = MiuixTheme.textStyles.body2,
+                            color = MiuixTheme.colorScheme.onSurfaceSecondary)
+                        Text(value.toString(), Modifier.padding(top = 2.dp),
+                            style = MiuixTheme.textStyles.title3, fontWeight = FontWeight.SemiBold)
                     }
                 }
         }

@@ -522,9 +522,13 @@ async def query_configured_community_activity(
             for uid, items in grouped.items():
                 if not items:
                     continue
+                # 同一账号下一个社区失效（例如库街区 Token 过期）不应把整份
+                # 便笺缓存降成 30 秒，否则每次进便笺都会重新请求仍然正常的
+                # 米游社/森空岛。只要本轮有成功快照，就按完整 TTL 缓存；全失败
+                # 才短缓存，便于用户重新登录后尽快重试。
                 ttl = (
                     _ACTIVITY_CACHE_SECONDS
-                    if all(item.status in _SUCCESS_STATES for item in items)
+                    if any(item.status in _SUCCESS_STATES for item in items)
                     else _ACTIVITY_RETRY_SECONDS
                 )
                 results[uid] = tuple(items)

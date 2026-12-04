@@ -1,5 +1,8 @@
 """独立社区 HTTP 接口；业务流程交给 core，前端客户端从这些契约生成。"""
 
+import asyncio
+import hashlib
+import time
 from datetime import datetime
 from typing import Literal
 
@@ -35,32 +38,140 @@ from app.models.schema import (
 )
 from app.services.community_dns import CommunityConnectionError
 from app.services.network import network
+from app.tools.cloud_genshin import probe_cloud_genshin_credential
+from app.tools.community_credentials import validate_community_credential
+from app.tools.jiaojiaojiao import probe_jiaojiaojiao_credential
+from app.tools.kuro import probe_kuro_credential
+from app.tools.miyoushe import probe_miyoushe_credential
+from app.tools.skland import probe_skland_credential
+from app.tools.taygedo import probe_taygedo_credential
 from app.utils.constants import UTC8
 
 router = APIRouter(prefix="/api", tags=["Community"])
 
+_CREDENTIAL_FIELDS = (
+    "SklandToken",
+    "MiyousheToken",
+    "CloudGenshinToken",
+    "KuroToken",
+    "TaygedoToken",
+    "JiaojiaojiaoToken",
+)
 
-def _public_account(uid: str, data: AccountData) -> AccountOut:
-    """对外只保留「是否绑定」，皎皎角凭据本身不回传。"""
+
+_PROBE_TTL = 300.0
+_PROBE_UNKNOWN_TTL = 60.0
+_PROBE_TIMEOUT = 3.5
+_PROBE_CONCURRENCY = 6
+_PROBE_CACHE: dict[tuple[str, str], tuple[float, str]] = {}
+_PROBE_LOCKS: dict[tuple[str, str], asyncio.Lock] = {}
+_PROBE_SEMAPHORE = asyncio.Semaphore(_PROBE_CONCURRENCY)
+
+_PROBES = {
+    "SklandToken": probe_skland_credential,
+    "MiyousheToken": probe_miyoushe_credential,
+    "CloudGenshinToken": probe_cloud_genshin_credential,
+    "KuroToken": probe_kuro_credential,
+    "TaygedoToken": probe_taygedo_credential,
+    "JiaojiaojiaoToken": probe_jiaojiaojiao_credential,
+}
+
+
+def _credential_states(data: AccountData) -> dict[str, str]:
+    """先做本地格式校验，通过后再按需发起一次只读在线探测。"""
+    states: dict[str, str] = {}
+    for field in _CREDENTIAL_FIELDS:
+        value = getattr(data, field, "")
+        if not value:
+            continue
+        try:
+            states[field] = validate_community_credential(field, value).state
+        except Exception:
+            states[field] = "invalid"
+    return states
+
+
+def _cached_online_state(field: str, value: str) -> str | None:
+    """只读取缓存，不发网络请求；用于先返回本地状态、后台再补在线状态。"""
+    digest = hashlib.sha256(value.encode("utf-8")).hexdigest()
+    cached = _PROBE_CACHE.get((field, digest))
+    if cached and cached[0] > time.monotonic():
+        return cached[1]
+    return None
+
+
+async def _online_state(field: str, value: str) -> str:
+    """在线探测单个社区凭据；按字段+Token 摘要缓存，避免并发重复请求。"""
+    digest = hashlib.sha256(value.encode("utf-8")).hexdigest()
+    key = (field, digest)
+    cached = _PROBE_CACHE.get(key)
+    if cached and cached[0] > time.monotonic():
+        return cached[1]
+    lock = _PROBE_LOCKS.setdefault(key, asyncio.Lock())
+    async with lock:
+        cached = _PROBE_CACHE.get(key)
+        if cached and cached[0] > time.monotonic():
+            return cached[1]
+        probe_state = "unknown"
+        probe = _PROBES.get(field)
+        if probe is not None:
+            try:
+                async with _PROBE_SEMAPHORE:
+                    probe_state, _ = await asyncio.wait_for(
+                        probe(value, proxy=state.proxy, timeout=_PROBE_TIMEOUT),
+                        timeout=_PROBE_TIMEOUT + 1,
+                    )
+            except Exception:
+                probe_state = "unknown"
+        ttl = _PROBE_TTL if probe_state in ("valid", "invalid") else _PROBE_UNKNOWN_TTL
+        _PROBE_CACHE[key] = (time.monotonic() + ttl, probe_state)
+        return probe_state
+
+
+async def _public_account(uid: str, data: AccountData, probe: bool = True) -> AccountOut:
+    """对外只保留「是否绑定」，皎皎角凭据本身不回传。
+
+    probe=False 时只读在线状态缓存，不发起网络请求；未缓存过的凭据先返回
+    unknown，由前端随后请求 probe=True 补状态，避免打开账号页被上游探测阻塞。
+    """
+    states = _credential_states(data)
+    if getattr(data, "Enabled", True):
+        probes = [
+            (field, getattr(data, field, ""))
+            for field, local_state in states.items()
+            if local_state == "valid" and field in _PROBES
+        ]
+        if probes:
+            if probe:
+                online = await asyncio.gather(
+                    *(_online_state(field, value) for field, value in probes)
+                )
+                for (field, _), online_state in zip(probes, online):
+                    states[field] = online_state
+            else:
+                for field, value in probes:
+                    states[field] = _cached_online_state(field, value) or "unknown"
     return AccountOut(
         uid=uid,
         data=data.model_copy(update={"JiaojiaojiaoToken": ""}),
         jiaojiaojiaoConfigured=bool(data.JiaojiaojiaoToken),
+        credentialStatus=states,
     )
 
 
 @router.get("/accounts", response_model=AccountsOut, operation_id="listAccounts")
-async def list_accounts() -> AccountsOut:
-    return AccountsOut(
-        data=[_public_account(uid, data) for uid, data in state.data.accounts.items()]
+async def list_accounts(probe: bool = True) -> AccountsOut:
+    data = await asyncio.gather(
+        *(_public_account(uid, item, probe=probe) for uid, item in state.data.accounts.items())
     )
+    return AccountsOut(data=list(data))
 
 
 @router.post("/accounts", response_model=AccountCreateOut, operation_id="createAccount")
 async def create_account(body: AccountCreateIn) -> AccountCreateOut:
     runtime.require_idle()
     uid = await state.create_account(body.Name, enabled=body.Enabled)
-    return AccountCreateOut(data=_public_account(uid, state.require_account(uid)))
+    return AccountCreateOut(data=await _public_account(uid, state.require_account(uid)))
 
 
 @router.post(

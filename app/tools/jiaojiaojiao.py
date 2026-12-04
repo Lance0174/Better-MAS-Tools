@@ -17,6 +17,8 @@ import httpx
 from Crypto.Cipher import PKCS1_v1_5
 from Crypto.PublicKey import RSA
 
+from app.services.network import network
+
 BASE_URL = "https://dnabbs-api.yingxiong.com"
 PLATFORM = "皎皎角"
 TOKEN_FIELD = "JiaojiaojiaoToken"
@@ -356,3 +358,37 @@ class JiaojiaojiaoClient:
                 detail = {"status": "失败", "reason": str(error)}
             results.append({"game": name, "platform": PLATFORM, **detail})
         return results, credential
+
+
+async def probe_jiaojiaojiao_credential(
+    raw: str, *, proxy: str | None = None, timeout: float = 5.0
+) -> tuple[str, str]:
+    """调用登录日志接口验证皎皎角 token；不签到、不刷新 token。"""
+
+    try:
+        credential = parse_credential(raw)
+    except ValueError as exc:
+        return "invalid", str(exc)
+
+    try:
+        async with network.client(
+            proxy=proxy, trust_env=False, timeout=timeout
+        ) as client:
+            session = JiaojiaojiaoClient(
+                client, credential.device, credential.channel
+            )
+            await session.request(
+                "user/login/log", {}, token=credential.token, signed=False
+            )
+    except JiaojiaojiaoAuthError as exc:
+        return "invalid", str(exc)
+    except JiaojiaojiaoUnavailableError as exc:
+        return "unknown", str(exc)
+    except (httpx.TimeoutException, httpx.NetworkError, httpx.ProxyError):
+        return "unknown", "网络异常，暂时无法校验皎皎角凭据"
+    except ValueError as exc:
+        # 上游对失效 token 返回 code 220（token 解析不出用户信息）。
+        if "（220）" in str(exc):
+            return "invalid", "皎皎角会话已过期，请重新绑定"
+        return "unknown", str(exc)
+    return "valid", ""

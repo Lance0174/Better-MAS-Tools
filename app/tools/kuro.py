@@ -384,6 +384,38 @@ def validate_kuro_credential(token: str) -> str:
     return value
 
 
+async def probe_kuro_credential(
+    token: str, *, proxy: str | None = None, timeout: float = 5.0
+) -> tuple[str, str]:
+    """在线探测库街区 Token 是否仍可用，返回 (状态, 原因)。
+
+    状态为 valid / invalid / unknown：unknown 表示网络异常或风控，
+    不能据此断定凭据失效，界面应保持灰色而不是误报红色。
+    """
+
+    try:
+        token, dev_code, distinct_id = parse_kuro_credential(token)
+    except ValueError as exc:
+        return "invalid", str(exc)
+
+    resolved_proxy = proxy if proxy is not None else network.proxy
+    try:
+        async with network.client(
+            proxy=resolved_proxy, trust_env=False, timeout=timeout
+        ) as client:
+            await _get_user_info(token, dev_code, distinct_id, client, timeout=timeout)
+    except _KuroAuthError as exc:
+        return "invalid", str(exc)
+    except _KuroRiskError as exc:
+        return "unknown", str(exc)
+    except (httpx.TimeoutException, httpx.NetworkError, httpx.ProxyError):
+        return "unknown", "网络异常，暂时无法校验库街区凭据"
+    except Exception as exc:
+        logger.warning("探测库街区凭据失败：{}", exc)
+        return "unknown", "库街区凭据校验失败，请稍后重试"
+    return "valid", ""
+
+
 def parse_kuro_credential(raw: str) -> tuple[str, str, str]:
     """兼容旧 Token；短信登录凭据保留同一设备标识供后续请求使用。"""
     value = raw.strip()
@@ -698,6 +730,8 @@ async def _get_user_info(
     dev_code: str,
     distinct_id: str,
     client: httpx.AsyncClient,
+    *,
+    timeout: float = 30.0,
 ) -> dict[str, object]:
     """获取用户信息"""
     headers = _kuro_request_headers(BBS_HEADERS, token, dev_code, distinct_id)
@@ -706,7 +740,7 @@ async def _get_user_info(
         USER_INFO_URL,
         headers=headers,
         content="",
-        timeout=30.0,
+        timeout=timeout,
     )
     rsp = _safe_json(response)
 

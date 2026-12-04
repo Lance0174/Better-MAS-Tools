@@ -3,6 +3,8 @@ package io.github.lance0174.bmat
 import android.graphics.Bitmap
 import android.os.SystemClock
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.widthIn
@@ -15,6 +17,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalView
@@ -126,10 +129,10 @@ private fun QrLogin(ui: NativeUi, community: Community, account: String, close: 
         }
     }
 
-    Sheet(stringResource(R.string.account_bind_title, label), { if (stage != QrStage.Saving) close() }) {
+    CenterSheet(stringResource(R.string.account_bind_title, label), { if (stage != QrStage.Saving) close() }) {
         image?.let {
             Image(it.asImageBitmap(), stringResource(R.string.login_qr_open, label),
-                Modifier.widthIn(max = 230.dp).fillMaxWidth().aspectRatio(1f))
+                Modifier.align(Alignment.CenterHorizontally).widthIn(max = 230.dp).fillMaxWidth().aspectRatio(1f))
         }
         val status = when (stage) {
             QrStage.Creating -> stringResource(R.string.loading)
@@ -140,7 +143,7 @@ private fun QrLogin(ui: NativeUi, community: Community, account: String, close: 
             QrStage.Expired -> stringResource(R.string.login_qr_expired)
             QrStage.Error -> issue.ifBlank { stringResource(R.string.operation_error) }
         }
-        Hint(status)
+        Hint(status, Modifier.fillMaxWidth(), center = true)
         if (stage in setOf(QrStage.Waiting, QrStage.Scanned) && issue.isNotBlank()) Hint(issue)
         if (stage != QrStage.Saving && stage != QrStage.Creating) FlatAction(R.string.login_qr_refresh, Modifier.fillMaxWidth()) { generation++ }
         FlatAction(R.string.account_manual, Modifier.fillMaxWidth(), enabled = stage != QrStage.Saving, onClick = manual)
@@ -169,6 +172,7 @@ private fun SmsLogin(ui: NativeUi, community: Community, account: String, close:
     var captcha by remember { mutableStateOf<CaptchaChallenge?>(null) }
     var sent by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    var auto by remember { mutableStateOf(false) }
     var issue by remember { mutableStateOf<String?>(null) }
 
     fun cancel(id: String) {
@@ -185,11 +189,11 @@ private fun SmsLogin(ui: NativeUi, community: Community, account: String, close:
         scope.launch {
             try {
                 attempt(action).onFailure { issue = (it as? LocalRequestError)?.reason.orEmpty() }
-            } finally { busy = false }
+            } finally { busy = false; auto = false }
         }
     }
 
-    if (captcha == null) Sheet(stringResource(R.string.account_bind_title, stringResource(community.label)), { if (!busy) close() }, footer = {
+    if (captcha == null) CenterSheet(stringResource(R.string.account_bind_title, stringResource(community.label)), { if (!busy) close() }, footer = {
         Action(R.string.save, Modifier.fillMaxWidth(), enabled = !busy && sent && code.length in codeLength) {
             run {
                 ui.engine.request("$base/login", "POST", json("sessionId" to session, "smsCode" to code))
@@ -198,7 +202,8 @@ private fun SmsLogin(ui: NativeUi, community: Community, account: String, close:
             }
         }
     }) {
-        Field(R.string.login_phone, phone, keyboard = KeyboardType.Phone) {
+        Hint(stringResource(R.string.login_sms_hint))
+        Field(R.string.login_phone, phone, keyboard = KeyboardType.Phone, muted = true) {
             val number = it.filter { c -> c in '0'..'9' }.take(11)
             if (!busy && number != phone) {
                 cancel(session)
@@ -208,23 +213,38 @@ private fun SmsLogin(ui: NativeUi, community: Community, account: String, close:
                 phone = number
             }
         }
-        FlatAction(R.string.login_sms_send, enabled = phone.length == 11 && !busy) {
-            run {
-                cancel(session)
-                session = ""
-                sent = false
-                val created = ui.engine.request("$base/create", "POST", json("accountId" to account, "phone" to phone))
-                session = created.getString("sessionId")
-                captcha = CaptchaChallenge(community == Community.Jiaojiaojiao, 4, created.getString("captchaId"))
+        if (sent) Hint(stringResource(R.string.login_sms_sent))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Field(R.string.login_sms_code, code, Modifier.weight(1f), keyboard = KeyboardType.Number, muted = true) {
+                code = it.filter { digit -> digit in '0'..'9' }.take(codeLength.last)
+            }
+            TintAction(R.string.login_sms_send, Modifier.widthIn(min = 96.dp), enabled = phone.length == 11 && !busy) {
+                run {
+                    cancel(session)
+                    session = ""
+                    sent = false
+                    val created = ui.engine.request("$base/create", "POST", json("accountId" to account, "phone" to phone))
+                    session = created.getString("sessionId")
+                    val challenge = CaptchaChallenge(community == Community.Jiaojiaojiao, 4, created.getString("captchaId"))
+                    if (community == Community.Kuro && ui.settings.optString("CaptchaMode", "local") != "manual") {
+                        auto = true
+                        val result = ui.engine.request("$base/automatic", "POST", json("sessionId" to session))
+                        if (result.optBoolean("sent")) {
+                            sent = true
+                        } else {
+                            issue = result.optString("message").takeIf(String::isNotBlank)
+                            captcha = challenge
+                        }
+                    } else {
+                        captcha = challenge
+                    }
+                }
             }
         }
-        if (sent) Hint(stringResource(R.string.login_sms_sent))
-        Field(R.string.login_sms_code, code, keyboard = KeyboardType.Number) {
-            code = it.filter { digit -> digit in '0'..'9' }.take(codeLength.last)
-        }
-        if (busy) Hint(stringResource(R.string.loading))
+        if (busy) Hint(stringResource(if (auto) R.string.login_sms_auto else R.string.loading))
         issue?.let { Hint(it.ifBlank { stringResource(R.string.operation_error) }) }
-        FlatAction(R.string.account_manual, Modifier.fillMaxWidth(), enabled = !busy, onClick = manual)
+        LinkAction(R.string.account_manual, enabled = !busy, onClick = manual)
     }
     captcha?.let { challenge ->
         CaptchaSheet(challenge, close = { captcha = null; cancel(session); session = "" }) { solution ->
@@ -247,7 +267,7 @@ private fun PasswordLogin(ui: NativeUi, community: Community, account: String, c
     var phone by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    Sheet(stringResource(R.string.account_bind_title, stringResource(community.label)), { if (!busy) close() }, footer = {
+    CenterSheet(stringResource(R.string.account_bind_title, stringResource(community.label)), { if (!busy) close() }, footer = {
         Action(R.string.save, Modifier.fillMaxWidth(), enabled = !busy && phone.isNotBlank() && password.isNotBlank()) {
             busy = true
             scope.launch {
@@ -260,9 +280,9 @@ private fun PasswordLogin(ui: NativeUi, community: Community, account: String, c
             }
         }
     }) {
-        Field(R.string.login_phone, phone, keyboard = KeyboardType.Phone) { phone = it.take(30) }
-        Field(R.string.login_password, password, secret = true, keyboard = KeyboardType.Password) { password = it.take(128) }
-        FlatAction(R.string.account_manual, Modifier.fillMaxWidth(), enabled = !busy, onClick = manual)
+        Field(R.string.login_phone, phone, keyboard = KeyboardType.Phone, muted = true) { phone = it.take(30) }
+        Field(R.string.login_password, password, secret = true, keyboard = KeyboardType.Password, muted = true) { password = it.take(128) }
+        LinkAction(R.string.account_manual, enabled = !busy, onClick = manual)
     }
 }
 
@@ -291,16 +311,20 @@ internal fun ManualCredential(ui: NativeUi, community: Community, account: Strin
             } finally { busy = false }
         }
     }
-    Sheet(stringResource(R.string.account_bind_title, stringResource(community.label)), { if (!busy) close() }, footer = {
+    CenterSheet(stringResource(R.string.account_bind_title, stringResource(community.label)), { if (!busy) close() }, footer = {
         Action(R.string.save, Modifier.fillMaxWidth(), enabled = !busy && credential.isNotBlank()) { save(false) }
     }) {
-        Field(R.string.account_manual, credential, secret = true, keyboard = KeyboardType.Password) { credential = it.take(16000) }
+        Hint(stringResource(R.string.manual_credential_hint))
+        Field(R.string.manual_credential_label, credential, secret = true, multiline = true, revealable = true,
+            keyboard = KeyboardType.Password, muted = true) { credential = it.take(16000) }
         if (community == Community.Miyoushe) {
-            Field(R.string.login_device, device) { device = it.take(128) }
-            Field(R.string.login_fingerprint, fingerprint) { fingerprint = it.take(128) }
+            Hint(stringResource(R.string.manual_credential_device_hint))
+            Field(R.string.login_device, device, muted = true) { device = it.take(128) }
+            Field(R.string.login_fingerprint, fingerprint, muted = true) { fingerprint = it.take(128) }
         }
-        if (bound) FlatAction(R.string.account_unbind, Modifier.fillMaxWidth(), enabled = !busy) { clearing = true }
+        if (bound) LinkAction(R.string.account_unbind, enabled = !busy, danger = true) { clearing = true }
     }
     if (clearing) ConfirmSheet(stringResource(R.string.account_unbind), stringResource(R.string.account_unbind_detail),
-        R.string.account_unbind, { clearing = false }) { clearing = false; save(true) }
+        R.string.account_unbind, close = { clearing = false }, danger = true,
+        accept = { clearing = false; save(true) })
 }
