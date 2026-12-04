@@ -15,6 +15,30 @@ def _account() -> AccountData:
     )
 
 
+def _capture_public_probes(
+    monkeypatch,
+    *,
+    sign_running: bool,
+    activity_running: bool,
+) -> list[bool]:
+    seen: list[bool] = []
+
+    async def fake_public(uid: str, data: AccountData, probe: bool = False):
+        seen.append(probe)
+        return community_api.AccountOut(
+            uid=uid,
+            data=data,
+            jiaojiaojiaoConfigured=False,
+            credentialStatus={},
+        )
+
+    monkeypatch.setattr(community_api.state.data, "accounts", {"uid-1": _account()})
+    monkeypatch.setattr(community_api, "_public_account", fake_public)
+    monkeypatch.setattr(runtime, "sign_running", sign_running)
+    monkeypatch.setattr(runtime, "activity_running", activity_running)
+    return seen
+
+
 @pytest.mark.asyncio
 async def test_public_account_does_not_probe_by_default(monkeypatch):
     calls: list[str] = []
@@ -66,20 +90,25 @@ async def test_online_state_reuses_cache(monkeypatch):
 
 @pytest.mark.asyncio
 async def test_list_accounts_skips_probe_while_runtime_busy(monkeypatch):
-    seen: list[bool] = []
+    seen = _capture_public_probes(monkeypatch, sign_running=True, activity_running=False)
 
-    async def fake_public(uid: str, data: AccountData, probe: bool = False):
-        seen.append(probe)
-        return community_api.AccountOut(
-            uid=uid,
-            data=data,
-            jiaojiaojiaoConfigured=False,
-            credentialStatus={},
-        )
+    await community_api.list_accounts(probe=True)
 
-    monkeypatch.setattr(community_api.state.data, "accounts", {"uid-1": _account()})
-    monkeypatch.setattr(community_api, "_public_account", fake_public)
-    monkeypatch.setattr(runtime, "sign_running", True)
+    assert seen == [False]
+
+
+@pytest.mark.asyncio
+async def test_list_accounts_defaults_to_no_probe(monkeypatch):
+    seen = _capture_public_probes(monkeypatch, sign_running=False, activity_running=False)
+
+    await community_api.list_accounts()
+
+    assert seen == [False]
+
+
+@pytest.mark.asyncio
+async def test_list_accounts_skips_probe_while_activity_running(monkeypatch):
+    seen = _capture_public_probes(monkeypatch, sign_running=False, activity_running=True)
 
     await community_api.list_accounts(probe=True)
 

@@ -1230,7 +1230,8 @@ class CommunityActivityProvider:
         seed_id: str = "",
         cookies: Mapping[str, str] | None = None,
     ) -> str:
-        await self._wait_miyoushe_request()
+        # getFp 只生成设备指纹，不写入账号状态；多个游戏可以并行准备。
+        # 真正可能触发风控的 registerDevice 仍走 0.6 秒节流。
         user_agent = (
             _MIYOUSHE_ZZZ_USER_AGENT
             if game == "绝区零"
