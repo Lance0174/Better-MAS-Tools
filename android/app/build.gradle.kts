@@ -53,8 +53,8 @@ android {
         applicationId = "io.github.lance0174.bmat"
         minSdk = 29
         targetSdk = 35
-        versionCode = 30099
-        versionName = "0.3.0"
+        versionCode = 40099
+        versionName = "0.4.0"
         buildConfigField("String", "RELEASE_CERTIFICATE_SHA256", "\"$releaseCertificateSha256\"")
         ndk { abiFilters += setOf("arm64-v8a", "x86_64") }
     }
