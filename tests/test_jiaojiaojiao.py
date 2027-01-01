@@ -57,7 +57,7 @@ def test_sms_session_uses_one_device_and_survives_restart(
             sent += 1
             return _response()
         if path == "/user/sdkLogin":
-            assert body["code"] == ["123456"] and body["loginType"] == ["1"]
+            assert body["code"] == ["123456"] and "loginType" not in body
             return _response(
                 json.dumps(
                     {
