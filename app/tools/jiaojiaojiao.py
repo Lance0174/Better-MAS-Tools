@@ -249,7 +249,7 @@ class JiaojiaojiaoClient:
     async def login(self, phone: str, code: str) -> Credential:
         data = await self.request(
             "user/sdkLogin",
-            {"mobile": phone, "code": code, "gameList": GAME_ID, "loginType": "1"},
+            {"mobile": phone, "code": code, "gameList": GAME_ID},
             failure="皎皎角登录失败，请检查短信验证码",
         )
         credential = _credential(data, self.headers["devCode"], self.headers["source"])
